@@ -1,0 +1,117 @@
+// Pure program logic. Loaded by index.html and testable in Node.
+(function (root) {
+  const BAR = 45;
+
+  const LIFTS = {
+    squat:    { name: 'Squat',          sets: 3, reps: 5, inc: 5,  start: 45 },
+    bench:    { name: 'Bench Press',    sets: 3, reps: 5, inc: 5,  start: 45 },
+    row:      { name: 'Pendlay Row',    sets: 3, reps: 5, inc: 5,  start: 65 },
+    ohp:      { name: 'Overhead Press', sets: 3, reps: 5, inc: 5,  start: 45 },
+    deadlift: { name: 'Deadlift',       sets: 1, reps: 5, inc: 10, start: 65 },
+  };
+
+  const WORKOUTS = {
+    A: ['squat', 'bench', 'row'],
+    B: ['squat', 'ohp', 'deadlift'],
+  };
+
+  const WARMUP_PCTS = [0.4, 0.6, 0.8];
+  const FAILS_BEFORE_DELOAD = 3;
+  const DELOAD_PCT = 0.9;
+
+  const round5 = (w) => Math.round(w / 5) * 5;
+
+  function defaultState() {
+    const weights = {}, fails = {};
+    for (const id in LIFTS) { weights[id] = LIFTS[id].start; fails[id] = 0; }
+    return {
+      version: 1,
+      next: 'A',
+      weights,
+      fails,
+      history: [],
+      current: null,
+      settings: { restSuccess: 180, restFail: 300, sound: true, vibrate: true },
+    };
+  }
+
+  // Warmup sets: 40/60/80% of work weight, rounded to 5, never below the bar.
+  // Drops duplicates and anything not lighter than the work weight.
+  function warmups(work) {
+    const out = [];
+    for (const p of WARMUP_PCTS) {
+      const w = Math.max(BAR, round5(work * p));
+      if (w >= work) continue;
+      if (out.length && out[out.length - 1].weight === w) continue;
+      out.push({ pct: p, weight: w });
+    }
+    return out;
+  }
+
+  // Plates per side for a given total, using standard plates.
+  function plates(total) {
+    let side = (total - BAR) / 2;
+    if (side <= 0) return [];
+    const avail = [45, 35, 25, 10, 5, 2.5];
+    const out = [];
+    for (const p of avail) {
+      while (side >= p - 1e-9) { out.push(p); side -= p; }
+    }
+    return out;
+  }
+
+  function newSession(state, dateISO) {
+    const type = state.next;
+    return {
+      date: dateISO,
+      type,
+      bodyweight: null,
+      lifts: WORKOUTS[type].map((id) => ({
+        id,
+        weight: state.weights[id],
+        sets: Array(LIFTS[id].sets).fill(null), // null = not done, else reps done
+        warm: warmups(state.weights[id]).map(() => false),
+      })),
+    };
+  }
+
+  function liftSucceeded(lift) {
+    const target = LIFTS[lift.id].reps;
+    return lift.sets.every((r) => r !== null && r >= target);
+  }
+
+  // Apply a finished session to state: progression, deloads, rotation, history.
+  // Returns a new state and a list of human-readable changes.
+  function finishSession(state, session) {
+    const s = JSON.parse(JSON.stringify(state));
+    const notes = [];
+    for (const lift of session.lifts) {
+      const def = LIFTS[lift.id];
+      const done = lift.weight;
+      if (liftSucceeded(lift)) {
+        s.weights[lift.id] = done + def.inc;
+        s.fails[lift.id] = 0;
+        notes.push({ id: lift.id, kind: 'up', from: done, to: done + def.inc });
+      } else {
+        s.fails[lift.id] = (s.fails[lift.id] || 0) + 1;
+        if (s.fails[lift.id] >= FAILS_BEFORE_DELOAD) {
+          const to = Math.max(BAR, round5(done * DELOAD_PCT));
+          s.weights[lift.id] = to;
+          s.fails[lift.id] = 0;
+          notes.push({ id: lift.id, kind: 'deload', from: done, to });
+        } else {
+          s.weights[lift.id] = done;
+          notes.push({ id: lift.id, kind: 'repeat', from: done, to: done, fails: s.fails[lift.id] });
+        }
+      }
+    }
+    s.history.push(session);
+    s.next = session.type === 'A' ? 'B' : 'A';
+    s.current = null;
+    return { state: s, notes };
+  }
+
+  const api = { BAR, LIFTS, WORKOUTS, round5, defaultState, warmups, plates, newSession, liftSucceeded, finishSession };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.SL = api;
+})(this);
