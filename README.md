@@ -14,7 +14,11 @@ Pick one in Settings and change anything: 3×5, StrongLifts 5×5, Starting Stren
 
 ## Equipment
 
-Set pounds or kilos, bar weight, plates and dumbbells. Plate math and warmups use what you have, and the app says when a weight can't be loaded.
+Pick from about 65 kinds of equipment. Set pounds or kilos, plates, dumbbells, the kettlebell sizes you own, and the weight of each bar. Plate math and warmups use what you have, and the app says when a weight can't be loaded.
+
+## Exercises
+
+**Browse exercises** lists about 500, with search and filters by body part and equipment. By default it shows only what you can do with your gear. You can always type your own. In exercises marked (sec), reps are seconds.
 
 ## Tabs
 
@@ -53,6 +57,7 @@ Everything lives in the browser's local storage. Use **Settings → Export** now
 ## Files
 
 - `index.html` app UI
+- `exercises.js` equipment and exercise lists. Run `node check-exercises.js` after changing it
 - `logic.js` program rules (progression, deloads, warmups, plates)
 - `yoga.json` yoga video library. Run `node check-yoga.js` after editing it. No `VERSION` bump needed.
 - `sw.js` offline cache. Bump `VERSION` after edits.

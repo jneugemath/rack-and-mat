@@ -1,6 +1,6 @@
 // Offline cache. Bump VERSION when you change files.
-const VERSION = 'v12';
-const FILES = ['./', 'index.html', 'logic.js?v=11', 'yoga.json', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const VERSION = 'v13';
+const FILES = ['./', 'index.html', 'exercises.js?v=12', 'logic.js?v=12', 'yoga.json', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION).map((k) => caches.delete(k)))));

@@ -1,7 +1,9 @@
 // Pure program logic. Loaded by index.html and testable in Node.
 (function (root) {
+  const X = typeof module !== 'undefined' && module.exports ? require('./exercises.js') : root.SLX;
   // ---- Lifts and programs ----
-  // kind: barbell (plate math, never below the bar), dumbbell (weight of each), other (machine, cable, bodyweight).
+  // kind: barbell, ez, trap, ssb (plate math, never below the bar), dumbbell (weight of each),
+  // kettlebell (moves between the bells you own), other (machine, cable, bodyweight).
   // areas: what the yoga picker loosens up afterwards.
   const L = (name, kind, start, inc, areas) => ({ name, kind, start, inc, areas });
   const BUILTIN = {
@@ -36,11 +38,24 @@
 
   // ---- Equipment ---- plates: size -> pairs you have, null = plenty, 0 = none.
   const EQUIP = {
-    lb: { bar: 45, plates: { 45: null, 35: null, 25: null, 10: null, 5: null, 2.5: null }, db: { min: 5, max: 50, step: 5 } },
-    kg: { bar: 20, plates: { 25: null, 20: null, 15: null, 10: null, 5: null, 2.5: null, 1.25: null }, db: { min: 2.5, max: 25, step: 2.5 } },
+    lb: { bar: 45, bars: { ez: 25, trap: 60, ssb: 65 }, plates: { 45: null, 35: null, 25: null, 10: null, 5: null, 2.5: null }, db: { min: 5, max: 50, step: 5 } },
+    kg: { bar: 20, bars: { ez: 10, trap: 25, ssb: 30 }, plates: { 25: null, 20: null, 15: null, 10: null, 5: null, 2.5: null, 1.25: null }, db: { min: 2.5, max: 25, step: 2.5 } },
   };
-  const ITEMS = ['Barbell', 'Rack', 'Bench', 'Dumbbells', 'Kettlebells', 'Pull-up bar', 'Cables', 'Machines', 'Bands'];
-  const newEquip = (unit) => Object.assign(clone(EQUIP[unit]), { items: ['Barbell', 'Rack', 'Bench'], other: '' });
+  const KINDS = { barbell: 'Barbell', ez: 'EZ bar', trap: 'Trap bar', ssb: 'Safety bar', dumbbell: 'Dumbbell', kettlebell: 'Kettlebell', other: 'Other' };
+  const BARS = { barbell: 'Barbell', ez: 'EZ curl bar', trap: 'Trap bar', ssb: 'Safety squat bar' }; // kinds loaded with plates -> equipment
+  const isBar = (kind) => kind in BARS;
+  // Common kettlebell sizes. The odd pound sizes are kilo bells.
+  const BELLS = {
+    lb: [5, 10, 15, 18, 20, 25, 26, 30, 35, 40, 44, 45, 50, 53, 55, 60, 62, 70, 80, 88, 97, 106],
+    kg: [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 44, 48],
+  };
+  const ITEMS = Object.values(X.GEAR).flat();
+  const newEquip = (unit) => Object.assign(clone(EQUIP[unit]), { kb: [], items: ['Barbell', 'Rack', 'Bench'], other: '' });
+  // "Machines" stands for the whole machine group.
+  const hasGear = (state, x) => state.settings.eq.items.includes(x) || (X.GEAR.Machines.includes(x) && state.settings.eq.items.includes('Machines'));
+  const canDo = (state, e) => e.needs.every((any) => any.some((x) => hasGear(state, x)));
+  // Equipment as seen by one kind of bar.
+  const eqFor = (state, kind) => { const eq = state.settings.eq; return kind in eq.bars ? Object.assign({}, eq, { bar: eq.bars[kind] }) : eq; };
   const r2 = (n) => Math.round(n * 100) / 100;
   const plateSizes = (eq) => Object.keys(eq.plates).map(Number).filter((p) => eq.plates[p] !== 0).sort((x, y) => y - x);
   const barStep = (eq) => { const p = plateSizes(eq); return p.length ? 2 * p[p.length - 1] : 5; };
@@ -75,11 +90,20 @@
   // Heaviest weight you can load that isn't over this one.
   const closest = (total, eq) => (total <= eq.bar ? eq.bar : r2(eq.bar + 2 * Math.max(...sideSums((total - eq.bar) / 2, eq))));
 
-  const stepFor = (state, kind) => (kind === 'barbell' ? barStep(state.settings.eq) : kind === 'dumbbell' ? state.settings.eq.db.step || 5 : state.settings.unit === 'kg' ? 2.5 : 5);
-  const floorFor = (state, kind) => (kind === 'barbell' ? state.settings.eq.bar : 0);
+  const stepFor = (state, kind) => (isBar(kind) ? barStep(state.settings.eq) : kind === 'dumbbell' ? state.settings.eq.db.step || 5 : state.settings.unit === 'kg' ? 2.5 : 5);
+  const floorFor = (state, kind) => (isBar(kind) ? eqFor(state, kind).bar : 0);
+  const bells = (state, kind) => (kind === 'kettlebell' ? state.settings.eq.kb : []);
   function roundFor(state, kind, w) {
-    const st = stepFor(state, kind);
+    const kb = bells(state, kind), st = stepFor(state, kind);
+    if (kb.length) return w ? kb.reduce((a, b) => (Math.abs(b - w) < Math.abs(a - w) ? b : a)) : 0;
     return Math.max(floorFor(state, kind), r2(Math.round(w / st) * st));
+  }
+  // One step heavier (dir 1) or lighter (dir -1). Kettlebells go to the next bell you own.
+  function bump(state, kind, w, dir) {
+    const kb = bells(state, kind);
+    if (!kb.length) return Math.max(floorFor(state, kind), r2(w + dir * stepFor(state, kind)));
+    if (dir > 0) return kb.find((b) => b > w) ?? w;
+    return kb.filter((b) => b < w).pop() ?? 0;
   }
 
   function defaultState() {
@@ -148,10 +172,10 @@
 
   // Warmup sets: 40/60/80% of the work weight, rounded to what the bar can hold. Barbell lifts only.
   function warmups(state, id, work) {
-    if (!state.lifts[id] || state.lifts[id].kind !== 'barbell') return [];
+    if (!state.lifts[id] || !isBar(state.lifts[id].kind)) return [];
     const out = [];
     for (const p of WARMUP_PCTS) {
-      const w = roundFor(state, 'barbell', work * p);
+      const w = roundFor(state, state.lifts[id].kind, work * p);
       if (w >= work || (out.length && out[out.length - 1].weight === w)) continue;
       out.push({ pct: p, weight: w });
     }
@@ -180,16 +204,17 @@
       const id = lift.id, def = s.lifts[id], done = lift.weight, note = { id, name: lift.name, from: done };
       if (lift.skipped) { notes.push(Object.assign(note, { kind: 'skip', to: s.weights[id] })); continue; }
       if (liftSucceeded(lift)) {
-        s.weights[id] = r2(done + def.inc);
+        // Any increase on a kettlebell means the next bell up.
+        s.weights[id] = def.inc && bells(s, def.kind).length ? bump(s, def.kind, done, 1) : r2(done + def.inc);
         s.fails[id] = 0;
-        notes.push(Object.assign(note, { kind: def.inc ? 'up' : 'same', to: s.weights[id] }));
+        notes.push(Object.assign(note, { kind: s.weights[id] > done ? 'up' : 'same', to: s.weights[id] }));
         continue;
       }
       s.weights[id] = done;
       s.fails[id] = (s.fails[id] || 0) + 1;
       if (s.fails[id] >= misses) {
         s.fails[id] = 0;
-        if (drop) s.weights[id] = Math.min(done, roundFor(s, def.kind, done * (1 - drop / 100)));
+        if (drop) s.weights[id] = bells(s, def.kind).length ? bump(s, def.kind, done, -1) || done : Math.min(done, roundFor(s, def.kind, done * (1 - drop / 100)));
         notes.push(Object.assign(note, { kind: 'deload', to: s.weights[id] }));
       } else notes.push(Object.assign(note, { kind: 'repeat', to: done, fails: s.fails[id] }));
     }
@@ -209,6 +234,14 @@
     if (!leg && /press|bench|push|dip|raise|fly|shoulder|tricep|curl/.test(n)) out.push('shoulders');
     if (/row|pull|chin|lat |shrug|back/.test(n)) out.push('shoulders', 'back');
     return [...new Set(out)];
+  }
+  const findExercise = (name) => X.EXERCISES.find((e) => same(e.name, name));
+  // An exercise from the list, with a starting weight. Uses your current weight if you already do it.
+  function pick(state, e) {
+    const id = findLift(state, e.name), eq = state.settings.eq, bar = isBar(e.kind), kg = state.settings.unit === 'kg';
+    const l = id ? state.lifts[id] : null, kind = l ? l.kind : e.kind;
+    const weight = l ? state.weights[id] : bar ? floorFor(state, kind) : kind === 'dumbbell' ? eq.db.min : kind === 'kettlebell' ? eq.kb[0] || (kg ? 8 : 18) : 0;
+    return { name: e.name, kind, sets: 3, reps: e.secs ? 30 : bar ? 5 : 10, weight, inc: l ? l.inc : bar || kind === 'dumbbell' ? stepFor(state, kind) : 0 };
   }
   // Editable copy: each exercise carries its lift's weight, increase and kind.
   function programDraft(state, program) {
@@ -237,7 +270,7 @@
       name: p.name.trim(), misses: p.misses, drop: p.drop,
       days: p.days.map((d) => ({ name: d.name.trim(), ex: d.ex.map((e) => {
         let id = findLift(state, e.name);
-        if (!id) { id = 'x' + now.getTime() + '_' + n++; state.lifts[id] = { name: e.name.trim(), start: e.weight, areas: guessAreas(e.name) }; }
+        if (!id) { id = 'x' + now.getTime() + '_' + n++; state.lifts[id] = { name: e.name.trim(), start: e.weight, areas: (findExercise(e.name) || { areas: guessAreas(e.name) }).areas.slice() }; }
         Object.assign(state.lifts[id], { kind: e.kind, inc: e.inc });
         const w = Math.max(floorFor(state, e.kind), e.weight);
         if (state.weights[id] !== w) state.fails[id] = 0;
@@ -256,7 +289,8 @@
     const f = unit === 'kg' ? 1 / 2.20462 : 2.20462, r1 = (w) => Math.round(w * f * 10) / 10, small = unit === 'kg' ? 1.25 : 2.5;
     const inc = (w) => (w ? Math.max(small, Math.round(w * f / small) * small) : 0);
     s.unit = unit;
-    s.eq = Object.assign(newEquip(unit), { items: s.eq.items, other: s.eq.other });
+    const kb = [...new Set(s.eq.kb.map((b) => BELLS[unit].reduce((x, y) => (Math.abs(y - b * f) < Math.abs(x - b * f) ? y : x))))].sort((x, y) => x - y);
+    s.eq = Object.assign(newEquip(unit), { kb, items: s.eq.items, other: s.eq.other });
     for (const id in state.lifts) {
       const l = state.lifts[id];
       l.inc = inc(l.inc); l.start = roundFor(state, l.kind, l.start * f);
@@ -264,16 +298,19 @@
     }
     state.history.forEach((h) => { if (h.bodyweight) h.bodyweight = r1(h.bodyweight); h.lifts.forEach((l) => { l.weight = r1(l.weight); }); });
     for (const d in state.bw) state.bw[d] = r1(state.bw[d]);
-    state.custom.routines.forEach((r) => r.ex.forEach((e) => { e.weight = inc(e.weight); }));
+    state.custom.routines.forEach((r) => r.ex.forEach((e) => { e.weight = e.weight && e.kind ? roundFor(state, e.kind, e.weight * f) : inc(e.weight); }));
     state.custom.log.forEach((c) => (c.ex || []).forEach((e) => { e.weight = r1(e.weight); }));
     delete state._undo;
   }
 
   // ---- Workouts from an AI ---- the app writes the request; the answer is pasted back and checked here.
   function aiPrompt(state, o) {
-    const s = state.settings, u = s.unit, eq = s.eq, has = (x) => eq.items.includes(x), gear = eq.items.filter((x) => x !== 'Barbell' && x !== 'Dumbbells');
-    if (has('Barbell')) gear.unshift(`barbell (${eq.bar} ${u}) with plates: ${plateSizes(eq).map((p) => p + (eq.plates[p] === null ? '' : ` (${eq.plates[p]} pair${eq.plates[p] === 1 ? '' : 's'})`)).join(', ')} ${u}`);
+    const s = state.settings, u = s.unit, eq = s.eq, has = (x) => eq.items.includes(x), bars = Object.keys(BARS).filter((k) => has(BARS[k]));
+    const gear = eq.items.filter((x) => !['Dumbbells', 'Kettlebells', 'Machines'].concat(Object.values(BARS)).includes(x));
+    if (has('Machines')) gear.push('a full set of gym machines and cables');
+    if (bars.length) gear.unshift(`${bars.map((k) => `${BARS[k].toLowerCase()} (${eqFor(state, k).bar} ${u})`).join(', ')} with plates: ${plateSizes(eq).map((p) => p + (eq.plates[p] === null ? '' : ` (${eq.plates[p]} pair${eq.plates[p] === 1 ? '' : 's'})`)).join(', ')} ${u}`);
     if (has('Dumbbells')) gear.push(`dumbbells from ${eq.db.min} to ${eq.db.max} ${u} in steps of ${eq.db.step}`);
+    if (has('Kettlebells')) gear.push(eq.kb.length ? `kettlebells: ${eq.kb.join(', ')} ${u}` : 'kettlebells');
     if (eq.other.trim()) gear.push(eq.other.trim());
     const known = programLifts(state).map((id) => `${liftName(state, id)} ${state.weights[id]} ${u}`).join(', ');
     const ex = `{"name": "Goblet Squat", "sets": 3, "reps": 10, "weight": 25, "type": "dumbbell"${o.program ? ', "add": 5' : ''}}`;
@@ -286,7 +323,7 @@
       o.avoid.trim() ? `Avoid or work around: ${o.avoid.trim()}.` : '',
       'If something important is unclear, make a sensible, conservative choice instead of asking.',
       '',
-      `Reply with a sentence or two on why, then one JSON code block in exactly this shape. Weights are numbers in ${u}, 0 for bodyweight. Dumbbell weight is for each one. "type" is "barbell", "dumbbell" or "other". "reps" is one number, not a range.${o.program ? ' "add" is how much weight to add after a successful workout, 0 for none.' : ''}`,
+      `Reply with a sentence or two on why, then one JSON code block in exactly this shape. Weights are numbers in ${u}, 0 for bodyweight. Dumbbell and kettlebell weight is for each one. "type" is ${Object.keys(KINDS).map((k) => `"${k}"`).join(', ')} (ez, trap and ssb are the EZ curl, trap and safety squat bars; their weights include the bar). "reps" is one number, not a range.${o.program ? ' "add" is how much weight to add after a successful workout, 0 for none.' : ''}`,
       o.program ? `{"name": "Program name", "days": [{"name": "A", "exercises": [${ex}]}]}` : `{"name": "Workout name", "exercises": [${ex}]}`,
     ].filter((x, i, all) => x || all[i - 1]).join('\n');
   }
@@ -310,13 +347,13 @@
     const str = (v, d) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : d);
     const read = (list) => (Array.isArray(list) ? list : []).slice(0, 20).filter((e) => e && str(e.name, '')).map((e) => ({
       name: str(e.name, ''), sets: Math.round(n(e.sets, 1, 20, 3)), reps: Math.round(n(e.reps, 1, 999, 10)), weight: n(e.weight, 0, 2000, 0),
-      kind: ['barbell', 'dumbbell'].includes(e.type) ? e.type : 'other', inc: n(e.add, 0, 100, 0),
+      kind: typeof e.type === 'string' && Object.keys(KINDS).includes(e.type) ? e.type : 'other', inc: n(e.add, 0, 100, 0),
     }));
     if (j.days) {
       const days = (Array.isArray(j.days) ? j.days : []).slice(0, 7).map((d, i) => ({ name: str(d && d.name, 'Day ' + (i + 1)), ex: read(d && d.exercises) })).filter((d) => d.ex.length);
       return days.length ? { program: { name: str(j.name, 'AI program'), days, misses: 3, drop: 10 } } : { error: 'That program has no exercises in it.' };
     }
-    const ex = read(j.exercises).map((e) => ({ name: e.name, sets: e.sets, reps: e.reps, weight: e.weight }));
+    const ex = read(j.exercises).map((e) => ({ name: e.name, sets: e.sets, reps: e.reps, weight: e.weight, kind: e.kind }));
     return ex.length ? { routine: { name: str(j.name, 'AI workout'), ex } } : { error: 'That workout has no exercises in it.' };
   }
 
@@ -537,7 +574,7 @@
   }
 
   // ---- Custom workouts ----
-  const customSet = (e) => ({ name: e.name, reps: e.reps, weight: e.weight, sets: Array(e.sets).fill(null) });
+  const customSet = (e) => ({ name: e.name, kind: e.kind || 'other', reps: e.reps, weight: e.weight, sets: Array(e.sets).fill(null) });
   function startCustom(state, routine, dateISO, tab) {
     state.custom.current = { kind: 'workout', tab, date: dateISO, name: routine ? routine.name : 'Custom workout', routine: routine ? routine.id : null, ex: routine ? routine.ex.map(customSet) : [] };
   }
@@ -556,7 +593,7 @@
   }
 
   const api = {
-    BUILTIN, TEMPLATES, ITEMS, EQUIP, clone, plates, closest, plateSizes, barStep, stepFor, floorFor, roundFor, defaultState, normalize, liftName, dayLabel, nextDay, programLifts,
+    BUILTIN, TEMPLATES, ITEMS, EQUIP, KINDS, BARS, BELLS, isBar, eqFor, hasGear, canDo, bump, pick, findExercise, clone, plates, closest, plateSizes, barStep, stepFor, floorFor, roundFor, defaultState, normalize, liftName, dayLabel, nextDay, programLifts,
     warmups, newSession, liftSucceeded, finishSession, programDraft, checkDraft, setProgram, setUnit, aiPrompt, readAI,
     DAY_NAMES, PRESETS, upcoming, sameDay, localISO, addDays, dayGap, findTab, tabOn, addTab, removeTab, cardioWeeks, fillYoga, swapYoga, spreadDays, yogaWeeks,
     breakDays, endBreak, backupDue, reminder, startCustom, finishCustom, customSet, bwAverage,
