@@ -31,7 +31,7 @@
       fails,
       history: [],
       current: null,
-      settings: { restSuccess: 180, restFail: 300, sound: true, vibrate: true, days: [1, 3, 5], start: '2027-01-10' }, // start: first day for lifting and yoga
+      settings: { restSuccess: 180, restFail: 300, sound: true, vibrate: true, days: [1, 3, 5], sets: 3, remindAt: '09:00', start: '2027-01-10' }, // start: first day for lifting and yoga
       custom: { routines: [], log: [], current: null }, // workouts outside the program
       bw: {}, // date -> bodyweight in lb
       yoga: {
@@ -67,6 +67,9 @@
     return out;
   }
 
+  // 3x5 or 5x5, from settings. Deadlift is always one set.
+  const setsFor = (state, id) => (id === 'deadlift' ? 1 : state.settings.sets === 5 ? 5 : 3);
+
   function newSession(state, dateISO) {
     const type = state.next;
     return {
@@ -76,7 +79,7 @@
       lifts: WORKOUTS[type].map((id) => ({
         id,
         weight: state.weights[id],
-        sets: Array(LIFTS[id].sets).fill(null), // null = not done, else reps done
+        sets: Array(setsFor(state, id)).fill(null), // null = not done, else reps done
         warm: warmups(state.weights[id]).map(() => false),
       })),
     };
@@ -282,6 +285,23 @@
     }
   }
 
+  // ---- Daily reminder ---- a web app can't alert at a set time on its own, so this makes a repeating calendar event.
+  function reminder(state, now, url) {
+    const at = state.settings.remindAt.split(':').map(Number), p = (n) => String(n).padStart(2, '0');
+    let d = fromISO(localISO(now) > state.settings.start ? localISO(now) : state.settings.start);
+    d.setHours(at[0], at[1], 0, 0);
+    if (d <= now) d.setDate(d.getDate() + 1);
+    const stamp = (x) => localISO(x).replace(/-/g, '') + 'T' + p(x.getHours()) + p(x.getMinutes()) + '00';
+    const dates = [stamp(d), stamp(new Date(d.getTime() + 15 * 60000))], title = "Lift and yoga: check today's plan";
+    return {
+      google: 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(title) + '&dates=' + dates.join('/') +
+        '&recur=' + encodeURIComponent('RRULE:FREQ=DAILY') + '&details=' + encodeURIComponent(url),
+      ics: ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//3x5 Tracker//EN', 'BEGIN:VEVENT', 'UID:daily-reminder@3x5-tracker', 'DTSTAMP:' + now.toISOString().replace(/[-:]|\.\d+/g, ''),
+        'DTSTART:' + dates[0], 'DTEND:' + dates[1], 'RRULE:FREQ=DAILY', 'SUMMARY:' + title, 'DESCRIPTION:' + url, 'URL:' + url,
+        'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + title, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n'),
+    };
+  }
+
   // ---- Backup reminder ---- every 30 days once there is data, 7 days after "Later".
   function backupDue(state, now) {
     const t = localISO(now), has = state.history.length || state.custom.log.length || Object.keys(state.bw).length || Object.keys(state.yoga.log).length;
@@ -310,7 +330,7 @@
     return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10 : null;
   }
 
-  const api = { breakDays, endBreak, backupDue, startCustom, finishCustom, customSet, bwAverage, addDays, dayGap, normalize, localISO, fillYoga, swapYoga, spreadDays, yogaWeeks, DAY_NAMES, PRESETS, upcoming, sameDay, BAR, LIFTS, WORKOUTS, round5, defaultState, warmups, plates, newSession, liftSucceeded, finishSession };
+  const api = { setsFor, reminder, breakDays, endBreak, backupDue, startCustom, finishCustom, customSet, bwAverage, addDays, dayGap, normalize, localISO, fillYoga, swapYoga, spreadDays, yogaWeeks, DAY_NAMES, PRESETS, upcoming, sameDay, BAR, LIFTS, WORKOUTS, round5, defaultState, warmups, plates, newSession, liftSucceeded, finishSession };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SL = api;
 })(this);
