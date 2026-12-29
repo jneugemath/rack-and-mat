@@ -289,7 +289,7 @@ function viewYogaSettings() {
   const y = state.yoga.set;
   const chips = (list, on, fn) => `<div class="warm" style="margin-top:0">${list.map(([v, label]) => `<button class="chip ${on(v) ? 'on' : ''}" aria-pressed="${!!on(v)}" onclick="${fn(v)}">${label}</button>`).join('')}</div>`;
   const label = (t) => `<p class="small muted" style="margin:14px 0 6px">${t}</p>`;
-  const mins = [10, 15, 20, 30].map((m) => [m, m + ' min']);
+  const mins = [10, 15, 20, 30, 45, 60].map((m) => [m, m + ' min']);
   return `<div class="card" id="yset"><h3 style="margin-top:0">Yoga</h3>
     ${label('Days per week (uses non-lifting days first)')}${chips([1, 2, 3, 4, 5, 6, 7].map((n) => [n, n]), (n) => y.days.length === n, (n) => `yogaSetting('days',SL.spreadDays(${n},state.settings.days))`)}
     ${label('Which days')}${chips([1, 2, 3, 4, 5, 6, 0].map((d) => [d, SL.DAY_NAMES[d]]), (d) => y.days.includes(d), (d) => `yogaDay(${d})`)}
