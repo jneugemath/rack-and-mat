@@ -101,8 +101,12 @@
   <button data-tab="settings"><span>⚙️</span>Settings</button>
 </nav>
 
-<script src="logic.js"></script>
+<script src="logic.js?v=3"></script>
 <script>
+if (!SL.upcoming && !sessionStorage.getItem('sl-reloaded')) {
+  sessionStorage.setItem('sl-reloaded', '1');
+  location.reload();
+}
 const KEY = 'stronglifts-3x5-v1';
 let state = load();
 let tab = 'today';
@@ -136,6 +140,16 @@ const platesText = (w) => { const p = SL.plates(w); return p.length ? p.join(' +
 
 // ---------- Views ----------
 function render() {
+  try { renderInner(); } catch (e) {
+    $('#view').innerHTML = `<div class="card">Something went wrong: ${esc(e.message)}<br><br>
+      <button class="btn" onclick="hardRefresh()">Refresh app</button></div>`;
+  }
+}
+function hardRefresh() {
+  const go = () => location.reload();
+  if ('caches' in window) caches.keys().then((ks) => Promise.all(ks.map((k) => caches.delete(k)))).then(go, go); else go();
+}
+function renderInner() {
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   $('#hdrSub').textContent = state.current ? 'Workout ' + state.current.type + ' in progress' : 'Next: Workout ' + state.next + nextWhen();
   const v = $('#view');
