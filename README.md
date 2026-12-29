@@ -15,7 +15,7 @@ Pick one in Settings and change anything: 3×5, StrongLifts 5×5, Starting Stren
 
 ## Equipment
 
-Pick from about 65 kinds of equipment. Set pounds or kilos, plates, dumbbells, the kettlebell sizes you own, and the weight of each bar. Plate math and warmups use what you have, and the app says when a weight can't be loaded.
+Pick from about 65 kinds of equipment. Set pounds or kilos, plates, dumbbells, the kettlebell sizes you own, and the weight of each bar. Plate math and warmups use what you have, and the app says when a weight can't be loaded. A picture shows one side of the loaded bar. If you own light plates as tall as a 45, those go on first for lifts that start on the floor.
 
 ## Exercises
 
@@ -27,17 +27,18 @@ Rename, reorder, hide or change the icon of any tab. Add more workouts tabs (you
 
 ## Ask AI
 
-The app writes a request from your goal, time, equipment and working weights. It opens in Claude or can be copied to any AI. Paste the answer back to review it as a workout or program. The app itself sends nothing and needs no key.
+It asks what equipment you have first. Then it writes a request from your goal, time, equipment and working weights. It opens in Claude or can be copied to any AI. Paste the answer back to review it as a workout or program. Choose lifting, cardio or both. The app itself sends nothing and needs no key.
 
 ## Extras
 
 - **Bodyweight:** log it on the Progress tab or in a workout.
 - **Daily reminder:** adds a repeating event to your phone's calendar.
+- **Screen stays on** while the rest timer runs, so the alert works.
 - **Backup reminder:** every 30 days once you have data.
 
 ## Yoga
 
-The Yoga tab plans a week of yoga videos from YouTube. It reads your program: lifting days get something short and easy aimed at what you lifted, and other days get a longer full-body session. Set days, lengths, level and video types in Settings. Single pose, meditation and bedtime videos are off unless you turn them on.
+The Yoga tab plans a week of yoga videos from YouTube. It reads your program: lifting days get something short and easy aimed at what you lifted, and other days get a longer full-body session. Set days, lengths, level, teachers and video types in Settings. Single pose, meditation and bedtime videos are off unless you turn them on.
 
 A new week appears on Saturday. Done days are kept. Ratings steer later picks, and anything rated too hard, sore or didn't like it won't come back. Your plan and ratings stay on the phone.
 

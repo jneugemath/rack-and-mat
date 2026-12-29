@@ -8,6 +8,12 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Rack &amp; Mat">
 <title>Rack &amp; Mat</title>
+<meta name="description" content="A free lifting, cardio and yoga tracker. Pick a program, log your sets, get a yoga plan that fits. No account, and your data stays on your phone.">
+<meta property="og:title" content="Rack &amp; Mat">
+<meta property="og:description" content="A free lifting, cardio and yoga tracker. No account, and your data stays on your phone.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://jneugemath.github.io/stronglifts/icon-512.png">
+<meta name="twitter:card" content="summary">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -122,16 +128,16 @@
 <nav>
 </nav>
 
-<script src="exercises.js?v=13"></script>
-<script src="logic.js?v=13"></script>
+<script src="exercises.js?v=15"></script>
+<script src="logic.js?v=15"></script>
 <script>
-if (!SL.programFrom && !sessionStorage.getItem('sl-reloaded')) {
+if (!SL.newUser && !sessionStorage.getItem('sl-reloaded')) {
   sessionStorage.setItem('sl-reloaded', '1');
   location.reload();
 }
 const KEY = 'stronglifts-3x5-v1';
 let state = load();
-let tab = state.tabs.filter((t) => SL.tabOn(state, t.id)).map((t) => t.id)[0] || 'settings';
+let tab = state.welcome ? 'settings' : state.tabs.filter((t) => SL.tabOn(state, t.id)).map((t) => t.id)[0] || 'settings';
 let yoga = null, yogaErr = false, yogaPastOpen = false;
 
 function load() {
@@ -139,9 +145,16 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) return SL.normalize(JSON.parse(raw));
   } catch (e) {}
-  return SL.defaultState();
+  return SL.newUser(new Date());
 }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+let saveFailed = false;
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); saveFailed = false; } catch (e) {
+    if (!saveFailed) { saveFailed = true; alert("This browser isn't letting the app save, so your changes will be lost. Private browsing or a full phone can cause this."); }
+  }
+}
+// Ask the browser not to clear our data when space runs low.
+function keepData() { try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {} }
 
 let lastId = 0;
 const uid = () => (lastId = Math.max(Date.now(), lastId + 1));
@@ -158,11 +171,26 @@ function schedText(date) {
 }
 const U = () => state.settings.unit;
 const DIST = () => (U() === 'kg' ? 'km' : 'mi');
-function platesText(w, kind) {
-  const eq = SL.eqFor(state, kind), p = SL.plates(w, eq);
-  if (p) return p.length ? p.join(' + ') + ' per side' : 'Empty bar';
-  return `<span class="rep">Can't load ${w}. Closest: ${SL.closest(w, eq)}</span>`;
+// Plates for one side as text, inside out.
+const sideText = (side) => side.map((p) => (p.big ? 'big ' : '') + p.w).join(' + ');
+// A picture of one side of the bar, and what to put on it.
+function loadView(w, kind, name) {
+  const eq = SL.eqFor(state, kind), l = SL.loadBar(state, kind, name, w), full = SL.fullSize(state);
+  if (!l) return `<div class="plates"><span class="rep">Can't load ${w}. Closest: ${SL.closest(w, eq)}</span></div>`;
+  const k = full / 45, tall = (p) => p.big || p.w >= full, h = (p) => (tall(p) ? 60 : p.w >= 35 * k ? 50 : p.w >= 25 * k ? 42 : p.w >= 10 * k ? 32 : p.w >= 5 * k ? 25 : 19);
+  const x0 = 52, W = Math.max(200, x0 + l.side.length * 30 + 46);
+  const svg = `<svg viewBox="0 0 ${W} 80" width="${W}" height="80" style="max-width:100%;display:block" role="img" aria-label="One side of the bar, inside to outside: ${l.side.length ? sideText(l.side) : 'no plates'}">
+    <rect x="0" y="30" width="${x0 - 8}" height="4" fill="#8a94a0"/><rect x="${x0 - 8}" y="22" width="6" height="20" rx="2" fill="#8a94a0"/><rect x="${x0 - 2}" y="27" width="${W - x0 - 2}" height="10" rx="3" fill="#5b6570"/>
+    ${l.side.map((p, i) => `<rect x="${x0 + 4 + i * 30}" y="${32 - h(p) / 2}" width="${tall(p) ? 20 : 15}" height="${h(p)}" rx="4" fill="${tall(p) ? '#e5483b' : '#aeb7c0'}"/><text x="${x0 + 4 + i * 30 + (tall(p) ? 10 : 7.5)}" y="76" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">${p.w}</text>`).join('')}</svg>`;
+  const ask = l.low && !eq.big, ten = 10;
+  return `<div style="margin-top:10px">${svg}<div class="plates">${l.side.length ? `Each side, inside first: <b>${sideText(l.side)}</b>` : 'Empty bar'}</div>
+    ${ask ? `<div class="small" style="margin-top:8px">This lift starts on the floor. Do you have ${ten}s as tall as a ${full}? They set the bar at the right height.
+        <div class="row" style="justify-content:flex-start;gap:8px;margin-top:8px"><button class="btn sm ghost" onclick="setBig(${ten},1)">Yes, a pair</button><button class="btn sm ghost" onclick="setBig(${ten},0)">No</button></div></div>`
+      : l.low ? '<div class="small rep" style="margin-top:4px">The bar sits low with these. Set it on blocks or spare plates.</div>' : ''}</div>`;
 }
+// Plates for a warmup, in the chip.
+function loadHint(w, kind, name) { const l = SL.loadBar(state, kind, name, w); return l && l.side.length ? `<br><span style="opacity:.75">${sideText(l.side)}</span>` : ''; }
+function setBig(p, n) { const e = state.settings.eq; e.big = Object.assign({}, e.big, { [p]: n }); if (state.current) state.current.lifts.forEach((l) => { const wu = SL.warmups(state, l.id, l.weight); if (wu.length !== l.warm.length) l.warm = wu.map(() => false); }); save(); render(); }
 
 // ---------- Views ----------
 function render() {
@@ -291,8 +319,8 @@ function viewCustomSession(w) {
   return `<div class="card"><h2>${esc(w.name)}</h2><div class="muted small">${fmtDate(w.date)}</div></div>
     ${w.ex.map((e, i) => `<div class="card"><div class="row"><div style="min-width:0"><h2>${esc(e.name)}</h2><div class="muted small">${e.sets.length}×${e.reps}${EACH(e.kind)}</div></div>
         <div class="row" style="gap:6px"><button class="pm" aria-label="Less weight" onclick="customWeight(${i},-1)">−</button><div class="weight" style="font-size:18px">${wText(e.weight)}</div><button class="pm" aria-label="More weight" onclick="customWeight(${i},1)">+</button></div></div>
-      ${SL.isBar(e.kind) ? `<div class="plates" style="margin-top:6px">${platesText(e.weight, e.kind)}</div>` : ''}
-      <div class="sets" style="flex-wrap:wrap">${e.sets.map((r, j) => `<button class="set ${r === null ? '' : r >= e.reps ? 'done' : 'miss'}" onclick="customTap(${i},${j})">${r === null ? e.reps : r}</button>`).join('')}</div></div>`).join('')}
+      ${SL.isBar(e.kind) ? loadView(e.weight, e.kind, e.name) : ''}
+      <div class="sets" style="flex-wrap:wrap">${e.sets.map((r, j) => `<button class="set ${r === null ? '' : r >= e.reps ? 'done' : 'miss'}" aria-label="Set ${j + 1}, ${r === null ? 'not done' : r + ' of ' + e.reps}" onclick="customTap(${i},${j})">${r === null ? e.reps : r}</button>`).join('')}</div></div>`).join('')}
     <details class="card" ${w.ex.length ? '' : 'open'}><summary>Add an exercise</summary><div style="margin-top:8px">${exForm('addSessionEx()')}</div></details>
     <button class="btn" onclick="finishCustomWorkout()">Finish workout</button>
     ${w.routine || !w.ex.length ? '' : '<button class="btn ghost" style="margin-top:10px" onclick="saveAsRoutine()">Save as a routine</button>'}
@@ -321,7 +349,7 @@ function customWeight(i, d) { const e = state.custom.current.ex[i]; e.weight = S
 function customTap(i, j) {
   unlockAudio();
   const w = state.custom.current, e = w.ex[i], r = e.sets[j];
-  e.sets[j] = r === null ? e.reps : r === 0 ? null : r - 1;
+  e.sets[j] = nextTap(r, e.reps);
   save(); render();
   if (e.sets[j] === null) return;
   if (w.ex.every((x) => x.sets.every((y) => y !== null))) stopTimer(); else startTimer(state.settings.restSuccess, 'Rest');
@@ -359,10 +387,16 @@ function logActivity() {
 
 // ---------- Ask an AI ----------
 // Nothing is sent from here. The request opens in Claude or gets copied, and the answer is pasted back.
-let ai = { goal: '', minutes: 45, avoid: '', text: '', open: false };
+let ai = { focus: 'lift', goal: '', minutes: 45, avoid: '', text: '', open: false };
 function viewAI(program) {
   return `<details class="card" ${ai.open ? 'open' : ''} ontoggle="ai.open=this.open"><summary><h2>✨ Ask AI for a ${program ? 'program' : 'workout'}</h2></summary>
-    <p class="small muted">1. Say what you want. Your equipment and working weights go along with it, so set those in Settings first.</p>
+    ${SL.gearKnown(state) ? `<div class="row" style="margin-top:10px"><span class="small"><b>Your equipment</b><br><span class="muted">${esc(SL.gearText(state))}</span></span><button class="btn sm ghost" onclick="openSection('equipment')">Change</button></div>`
+      : `<p style="margin-bottom:0"><b>First, what do you have to train with?</b></p>${gearQuick()}<p class="small muted">The ${program ? 'program' : 'workout'} will only use what you pick.</p></details>`}
+    ${SL.gearKnown(state) ? viewAsk(program) : ''}`;
+}
+function viewAsk(program) {
+  return `<p class="small muted">1. Say what you want. Your equipment and working weights go along with it.</p>
+    <div class="warm" style="margin:0 0 10px">${[['lift', 'Lifting'], ['cardio', 'Cardio'], ['both', 'Both']].map(([k, t]) => `<button class="chip ${ai.focus === k ? 'on' : ''}" aria-pressed="${ai.focus === k}" onclick="ai.focus='${k}';render()">${t}</button>`).join('')}</div>
     <input class="txt" placeholder="Goal, like build muscle or full body in a hotel" aria-label="Goal" maxlength="300" value="${esc(ai.goal)}" oninput="ai.goal=this.value">
     <input class="txt" style="margin-top:8px" placeholder="Anything to avoid (optional)" aria-label="Anything to avoid" maxlength="300" value="${esc(ai.avoid)}" oninput="ai.avoid=this.value">
     <div class="warm">${[20, 30, 45, 60].map((m) => `<button class="chip ${ai.minutes === m ? 'on' : ''}" onclick="ai.minutes=${m};render()">${m} min</button>`).join('')}</div>
@@ -372,8 +406,9 @@ function viewAI(program) {
     <button class="btn sm" style="margin-top:8px" onclick="useAI(${program})">Review it</button></details>`;
 }
 function askAI(program, open, btn) {
-  const text = SL.aiPrompt(state, { program, goal: ai.goal, minutes: ai.minutes, avoid: ai.avoid });
-  const w = open ? () => window.open('https://claude.ai/new?q=' + encodeURIComponent(text), '_blank', 'noopener') : () => { btn.textContent = 'Copied'; };
+  const text = SL.aiPrompt(state, { program, focus: ai.focus, goal: ai.goal, minutes: ai.minutes, avoid: ai.avoid });
+  const go = () => { const t = window.open('https://claude.ai/new?q=' + encodeURIComponent(text), '_blank'); if (t) t.opener = null; else alert('The request is copied. Open Claude and paste it.'); };
+  const w = open ? go : () => { btn.textContent = 'Copied'; };
   if (navigator.clipboard) navigator.clipboard.writeText(text).then(w, () => { if (open) w(); else prompt('Copy this:', text); }); else if (open) w(); else prompt('Copy this:', text);
 }
 function useAI(program) {
@@ -414,17 +449,20 @@ function openPicker(done, many) {
   q('select').onchange = (ev) => { pk.gear = ev.target.value; draw(true); };
   m.onclick = (ev) => {
     const t = ev.target, g = t.closest('[data-group]'), li = t.closest('li');
-    if (t === m || t.closest('[data-x]')) { pk.q = ''; m.remove(); }
+    if (t === m || t.closest('[data-x]')) close();
     else if (g) { const x = q('[data-g]').scrollLeft; pk.group = g.dataset.group; draw(true); q('[data-g]').scrollLeft = x; }
     else if (t.closest('[data-m]')) { if (pk.gear) { pk.gear = ''; pk.mine = true; } else pk.mine = !pk.mine; draw(true); }
     else if (li) {
       const b = li.querySelector('[data-i]'), i = b.dataset.i;
       if (added[i]) return;
       done(SL.pick(state, SLX.EXERCISES[i]));
-      if (many) { added[i] = 1; b.textContent = '✓'; b.classList.remove('ghost'); } else { pk.q = ''; m.remove(); }
+      if (many) { added[i] = 1; b.textContent = '✓'; b.classList.remove('ghost'); } else close();
     }
   };
   draw(); document.body.appendChild(m);
+  // The phone's back button closes this instead of leaving the app.
+  const gone = () => { pk.q = ''; m.remove(); window.removeEventListener('popstate', gone); }, close = () => history.back();
+  history.pushState({ picker: true }, ''); window.addEventListener('popstate', gone);
 }
 function pickDraft(x) { draft.ex.push({ name: x.name, sets: x.sets, reps: x.reps, weight: x.weight, kind: x.kind }); render(); }
 function pickForm(x) { $('#exName').value = x.name; $('#exSets').value = x.sets; $('#exReps').value = x.reps; $('#exWeight').value = x.weight || ''; $('#exKind').value = x.kind; }
@@ -460,7 +498,7 @@ function pPick(d, x) {
 function pMove(list, i) { const x = list.splice(i, 1)[0]; list.splice(i - 1, 0, x); render(); }
 function saveProgram() {
   const err = SL.checkDraft(pdraft); if (err) { alert(err); return; }
-  SL.setProgram(state, pdraft, new Date()); pdraft = null; save();
+  SL.setProgram(state, pdraft, new Date()); pdraft = null; delete state.welcome; save(); keepData();
   tab = 'today'; if (!SL.tabOn(state, 'today')) SL.findTab(state, 'today').on = true;
   save(); render(); window.scrollTo(0, 0);
 }
@@ -513,11 +551,12 @@ function liftCard(l, i) {
         <button class="pm" aria-label="More weight" onclick="adjWeight(${i},1)">+</button>
       </div>
     </div>
-    <div class="row" style="margin-top:6px"><button class="btn sm ghost" style="padding:5px 10px;font-size:13px" onclick="skipLift(${i})">Skip today</button><span class="plates" style="text-align:right">${bar ? platesText(l.weight, def.kind) : ''}</span></div>
+    <div class="row" style="margin-top:6px"><button class="btn sm ghost" style="padding:5px 10px;font-size:13px" onclick="skipLift(${i})">Skip today</button></div>
+    ${bar ? loadView(l.weight, def.kind, l.name) : ''}
     ${bar ? (wu.length ? `<div class="warm">${wu.map((w, j) => `<button class="chip ${l.warm[j] ? 'on' : ''}" onclick="toggleWarm(${i},${j})">
-      ${Math.round(w.pct * 100)}% · 5×${w.weight}${w.weight === SL.floorFor(state, def.kind) ? ' (bar)' : ''}</button>`).join('')}</div>` : `<div class="warm"><span class="chip">No warmups needed at this weight</span></div>`) : ''}
+      ${Math.round(w.pct * 100)}% · 5×${w.weight}${w.weight === SL.floorFor(state, def.kind) ? ' (bar)' : ''}${loadHint(w.weight, def.kind, l.name)}</button>`).join('')}</div>` : `<div class="warm"><span class="chip">No warmups needed at this weight</span></div>`) : ''}
     <div class="sets" style="flex-wrap:${l.sets.length > 5 ? 'wrap' : 'nowrap'}">${l.sets.map((r, j) => `<button class="set ${r === null ? '' : r >= l.reps ? 'done' : 'miss'}"
-      onclick="tapSet(${i},${j})">${r === null ? l.reps : r}</button>`).join('')}</div>
+      aria-label="Set ${j + 1}, ${r === null ? 'not done' : r + ' of ' + l.reps}" onclick="tapSet(${i},${j})">${r === null ? l.reps : r}</button>`).join('')}</div>
   </div>`;
 }
 
@@ -536,10 +575,14 @@ function loadPrograms() {
     .then((d) => { if (JSON.stringify(d.programs) === JSON.stringify(programs)) return; programs = d.programs; if (tab === 'settings' && !pdraft && document.activeElement === document.body) render(); }).catch(() => {});
 }
 function viewPrograms() {
-  if (!programs.length) return '';
-  const now = SL.localISO(new Date()), list = programs.map((p, i) => ({ p, i, miss: SL.missingGear(state, p) })).sort((a, b) => b.p.added.localeCompare(a.p.added));
-  return `<details style="margin-top:12px" ${openSecs.has('more') ? 'open' : ''} ontoggle="openSecs[this.open?'add':'delete']('more')"><summary>More programs (${list.length})</summary><ul class="list">${list.map(({ p, i, miss }) => `<li class="row"><span><b>${esc(p.name)}</b>${SL.dayGap(p.added, now) < 14 ? ' <span class="tag">New</span>' : ''}<br>
-    <span class="small muted">${esc(p.about)}<br>${/^https:/.test(p.source) ? `<a href="${esc(p.source)}" target="_blank" rel="noopener" style="color:inherit">${esc(p.by)}</a>` : esc(p.by)}${miss.length ? `<br><span class="rep">You'd need: ${esc(miss.join(', '))}</span>` : ''}</span></span><button class="btn sm ghost" onclick="editMore(${i})">Look</button></li>`).join('')}</ul></details>`;
+  const now = SL.localISO(new Date()), known = SL.gearKnown(state);
+  const all = Object.keys(SL.TEMPLATES).map((k) => ({ p: SL.TEMPLATES[k], go: `editProgram('${k}')` })).concat(programs.map((p, i) => ({ p, go: `editMore(${i})` })).sort((a, b) => b.p.added.localeCompare(a.p.added)))
+    .map((x) => Object.assign(x, { miss: SL.missingGear(state, x.p) }));
+  const row = ({ p, go, miss }) => `<li class="row"><span><b>${esc(p.name)}</b>${p.by && p.by !== 'Rack & Mat' && SL.dayGap(p.added, now) < 14 ? ' <span class="tag">New</span>' : ''}<br><span class="small muted">${esc(p.about)}
+    ${p.source && /^https:/.test(p.source) ? `<br><a href="${esc(p.source)}" target="_blank" rel="noopener" style="color:inherit">${esc(p.by)}</a>` : ''}${known && miss.length ? `<br><span class="rep">You'd need: ${esc(miss.join(', '))}</span>` : ''}</span></span><button class="btn sm ghost" aria-label="Look at ${esc(p.name)}" onclick="${go}">Look</button></li>`;
+  const fit = all.filter((x) => !known || !x.miss.length), rest = all.filter((x) => known && x.miss.length);
+  return `${fit.length ? `<ul class="list">${fit.map(row).join('')}</ul>` : '<p class="small">Nothing here fits your equipment yet. Try Ask AI below, or build your own with Edit.</p>'}
+    ${rest.length ? `<details style="margin-top:12px" ${openSecs.has('more') ? 'open' : ''} ontoggle="openSecs[this.open?'add':'delete']('more')"><summary>Needs other equipment (${rest.length})</summary><ul class="list">${rest.map(row).join('')}</ul></details>` : ''}`;
 }
 function editMore(i) {
   if (state.current) { alert('Finish or discard the workout in progress first.'); return; }
@@ -589,6 +632,13 @@ const YOGA_TYPES = [['pose', 'Single pose lessons'], ['meditation', 'Meditation 
 function yogaSetting(k, v) { state.yoga.set[k] = v; save(); render(); }
 function yogaDay(d) { const s = state.yoga.set.days; yogaSetting('days', s.includes(d) ? s.filter((x) => x !== d) : s.concat(d)); }
 function yogaType(t) { const s = state.yoga.set.types; yogaSetting('types', s.includes(t) ? s.filter((x) => x !== t) : s.concat(t)); }
+// [name, videos], most videos first.
+function teachers() { const n = {}; yoga.videos.forEach((v) => { const t = SL.byOf(v); n[t] = (n[t] || 0) + 1; }); return Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])); }
+function yogaTeacher(i) {
+  const all = teachers().map((t) => t[0]), t = all[i], off = state.yoga.set.off, next = off.includes(t) ? off.filter((x) => x !== t) : off.concat(t);
+  if (all.every((x) => next.includes(x))) { alert('Keep at least one teacher on.'); return; }
+  yogaSetting('off', next);
+}
 function viewYogaSettings() {
   const y = state.yoga.set;
   const chips = (list, on, fn) => `<div class="warm" style="margin-top:0">${list.map(([v, label]) => `<button class="chip ${on(v) ? 'on' : ''}" aria-pressed="${!!on(v)}" onclick="${fn(v)}">${label}</button>`).join('')}</div>`;
@@ -601,7 +651,9 @@ function viewYogaSettings() {
     ${label('Length on other days, about')}${chips(mins, (m) => y.restMin === m, (m) => `yogaSetting('restMin',${m})`)}
     ${label('Level')}${chips([[1, 'Gentle'], [2, 'Beginner'], [3, 'Harder']], (v) => y.level === v, (v) => `yogaSetting('level',${v})`)}
     ${label('Also include')}${chips(YOGA_TYPES, (t) => y.types.includes(t), (t) => `yogaType('${t}')`)}
-    <p class="small muted" style="margin-bottom:0">Picks follow your lifting days: shorter and easier, with aimed at what you lifted that day.</p>`;
+    ${yoga ? label('Teachers') + `<div class="warm" style="margin-top:0">${teachers().map(([t, n], i) => `<button class="chip ${y.off.includes(t) ? '' : 'on'}" aria-pressed="${!y.off.includes(t)}" onclick="yogaTeacher(${i})">${esc(t)} (${n})</button>`).join('')}</div>
+      <p class="small muted" style="margin:6px 0 0">Tap to turn one off. New teachers start on.</p>` : ''}
+    <p class="small muted" style="margin-bottom:0">Picks follow your lifting days: shorter, easier, and aimed at what you lifted that day.</p>`;
 }
 
 function viewHistory() {
@@ -665,19 +717,26 @@ function viewWeight() {
   </div>`;
 }
 
-const openSecs = new Set();
+const openSecs = new Set(state.welcome ? ['program'] : []);
 function openSection(id) { tab = 'settings'; openSecs.add(id); render(); const e = $('#sec-' + id); if (e) e.scrollIntoView(); }
 function sec(id, title, html) { return `<details class="card" id="sec-${id}" ${openSecs.has(id) ? 'open' : ''} ontoggle="openSecs[this.open?'add':'delete']('${id}')"><summary><h2>${title}</h2></summary><div style="margin-top:12px">${html}</div></details>`; }
 function viewSettings() {
   const st = state.settings, eq = st.eq, P = state.program;
   const chips = (list, on, fn) => `<div class="warm" style="margin-top:0">${list.map(([v, label]) => `<button class="chip ${on(v) ? 'on' : ''}" aria-pressed="${!!on(v)}" onclick="${fn(v)}">${label}</button>`).join('')}</div>`;
   const note = (t) => `<p class="small muted" style="margin:14px 0 6px">${t}</p>`;
-  return sec('program', 'Program', `<div class="row"><div><b>${esc(P.name)}</b><div class="small muted">${P.days.map((d) => esc(d.name)).join(' → ')}</div></div><button class="btn sm" onclick="editProgram()">Edit</button></div>
-      ${note('Or start from one of these. You can change anything before saving.')}
-      <ul class="list">${Object.keys(SL.TEMPLATES).map((k) => `<li class="row"><span><b>${SL.TEMPLATES[k].name}</b><br><span class="small muted">${SL.TEMPLATES[k].about}</span></span><button class="btn sm ghost" onclick="editProgram('${k}')">Look</button></li>`).join('')}</ul>${viewPrograms()}`)
+  const hello = state.welcome ? `<div class="card"><h2>Welcome to Rack &amp; Mat</h2>
+      <p class="small muted">Lifting, cardio and yoga in one place. No account. What you log stays on this phone.</p>
+      ${installHelp()}
+      <div class="small" style="margin-top:14px"><b>1. What do you have to train with?</b></div>${gearQuick()}
+      <div class="small" style="margin-top:14px"><b>2. Pounds or kilos?</b></div>${chips([['lb', 'Pounds'], ['kg', 'Kilos']], (u) => st.unit === u, (u) => `changeUnit('${u}')`).replace('margin-top:0', '')}
+      <div class="small" style="margin-top:14px"><b>3. Pick a program below</b></div>
+      <p class="small muted" style="margin:4px 0 0">Tap Look, set your starting weights, change anything you like, then tap Use this program. New to this? Start lighter than you think you need.</p>
+      <button class="btn sm ghost" style="margin-top:12px" onclick="keepProgram()">Skip for now</button></div>` : '';
+  return hello + sec('program', 'Program', `<div class="row"><div><b>${esc(P.name)}</b><div class="small muted">${P.days.map((d) => esc(d.name)).join(' → ')}</div></div><button class="btn sm" onclick="editProgram()">Edit</button></div>
+      ${note('Or start from one of these. You can change anything before saving.')}${viewPrograms()}`)
     + viewAI(true)
     + sec('weights', 'Next workout and weights', `${SL.programLifts(state).map((id) => `<label class="field"><span>${esc(SL.liftName(state, id))}</span>
-      <input type="number" inputmode="decimal" step="any" value="${state.weights[id]}" onchange="setWeight('${id}', this.value)"></label>`).join('')}
+      <input type="number" inputmode="decimal" step="any" value="${state.weights[id]}" onchange="this.value=setWeight('${id}', this.value)"></label>`).join('')}
       ${note('Next workout')}${chips(P.days.map((d, i) => [i, esc(d.name)]), (i) => state.next === i, (i) => `state.next=${i};save();render()`)}`)
     + sec('schedule', 'Schedule', `<label class="field"><span>Start date (lifting and yoga)</span><input class="ynote" style="width:auto;margin:0" type="date" value="${esc(st.start)}" onchange="if(this.value){setSetting('start',this.value);render()}"></label>
       ${note('Training days')}${chips([1, 2, 3, 4, 5, 6, 0].map((d) => [d, SL.DAY_NAMES[d]]), (d) => st.days.includes(d), (d) => `toggleDay(${d})`)}
@@ -693,6 +752,8 @@ function viewSettings() {
       ${note(`Bar weights (${st.unit})`)}<div class="grid3">${Object.keys(SL.BARS).filter((k) => k === 'barbell' || eq.items.includes(SL.BARS[k])).map((k) => `<label>${SL.KINDS[k]}<input type="number" inputmode="decimal" aria-label="${SL.BARS[k]} weight" value="${SL.eqFor(state, k).bar}" onchange="setBar('${k}',this.value)"></label>`).join('')}</div>
       ${note('Pairs of each plate. Leave blank if there are plenty, 0 if there are none.')}
       <div class="grid3">${Object.keys(eq.plates).map(Number).sort((a, b) => b - a).map((p) => `<label>${p} ${st.unit}<input type="number" inputmode="numeric" min="0" placeholder="plenty" aria-label="Pairs of ${p}" value="${eq.plates[p] ?? ''}" onchange="state.settings.eq.plates['${p}']=this.value===''?null:Math.max(0,Math.round(num(this.value,0)));save();render()"></label>`).join('')}</div>
+      ${note(`Do you have lighter plates that are as tall as a ${SL.fullSize(state)}? Enter the pairs, on top of the regular ones above. They go on first when a lift starts on the floor, like deadlifts and rows, so the bar sits at the right height.`)}
+      <div class="grid3">${Object.keys(eq.plates).map(Number).filter((p) => p < SL.fullSize(state) && p >= 5).sort((a, b) => b - a).map((p) => `<label>Big ${p} ${st.unit}<input type="number" inputmode="numeric" min="0" placeholder="none" aria-label="Pairs of full-size ${p}" value="${(eq.big || {})[p] || ''}" onchange="setBig(${p},Math.max(0,Math.round(num(this.value,0))))"></label>`).join('')}</div>
       ${!eq.items.includes('Dumbbells') ? '' : note(`Dumbbells (${st.unit})`) + `<div class="grid3">${[['min', 'Lightest'], ['max', 'Heaviest'], ['step', 'Steps of']].map(([k, t]) => `<label>${t}<input type="number" inputmode="decimal" value="${eq.db[k]}" onchange="const n=num(this.value,0);if(n>0)state.settings.eq.db.${k}=n;save();render()"></label>`).join('')}</div>`}`)
     + sec('yoga', 'Yoga', viewYogaSettings())
     + sec('tabs', 'Tabs', `${state.tabs.map((t, i) => `<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:6px">
@@ -707,14 +768,30 @@ function viewSettings() {
       <div class="row" style="justify-content:flex-start;margin-top:12px;gap:8px"><button class="btn sm" onclick="window.open(SL.reminder(state,new Date(),APP_URL).google,'_blank','noopener')">Google Calendar</button>
         <button class="btn sm ghost" onclick="reminderFile()">Other calendar</button></div>
       <p class="small muted" style="margin-bottom:0">Adds a repeating event to your phone's calendar, which sends the alert. To change or stop it, edit the event there.</p>`)
-    + sec('timer', 'Rest timer', `<label class="field"><span>After a completed set (sec)</span><input type="number" value="${st.restSuccess}" onchange="setSetting('restSuccess', +this.value)"></label>
-      <label class="field"><span>After a missed set (sec)</span><input type="number" value="${st.restFail}" onchange="setSetting('restFail', +this.value)"></label>
+    + sec('timer', 'Rest timer', `<label class="field"><span>After a completed set (sec)</span><input type="number" value="${st.restSuccess}" onchange="setSetting('restSuccess', this.value=Math.max(5, num(this.value, 180)))"></label>
+      <label class="field"><span>After a missed set (sec)</span><input type="number" value="${st.restFail}" onchange="setSetting('restFail', this.value=Math.max(5, num(this.value, 300)))"></label>
       <label class="field"><span>Sound when rest is up</span><input type="checkbox" ${st.sound ? 'checked' : ''} onchange="setSetting('sound', this.checked)"></label>
-      <label class="field"><span>Vibrate (Android)</span><input type="checkbox" ${st.vibrate ? 'checked' : ''} onchange="setSetting('vibrate', this.checked)"></label>`)
+      <label class="field"><span>Vibrate (Android)</span><input type="checkbox" ${st.vibrate ? 'checked' : ''} onchange="setSetting('vibrate', this.checked)"></label>
+      <label class="field"><span>Keep the screen on while resting</span><input type="checkbox" ${st.awake !== false ? 'checked' : ''} onchange="setSetting('awake', this.checked)"></label>`)
     + sec('backup', 'Backup', `<p class="small muted" style="margin-top:0">Data lives on this phone only. Last backup: ${state.lastExport ? yDate(state.lastExport) : 'never'}.</p>
       <div class="row"><button class="btn sm ghost" onclick="exportData()">Export</button>
         <label class="btn sm ghost" style="text-align:center">Import<input type="file" accept="application/json" hidden onchange="importData(this.files[0])"></label>
-        <button class="btn sm ghost" style="color:var(--accent)" onclick="resetAll()">Reset all</button></div>`);
+        <button class="btn sm ghost" style="color:var(--accent)" onclick="resetAll()">Reset all</button></div>`)
+    + sec('about', 'About', `${installHelp()}<p class="small muted" style="margin-top:0">Rack &amp; Mat is free, with no ads, accounts or tracking. What you enter stays in this browser on this device. Yoga videos open on YouTube. Ask AI sends nothing until you open it in Claude or paste it somewhere.</p>
+      <p class="small muted">This is general fitness information, not medical advice. Check with a doctor first if you're pregnant, hurt or have a health condition, and stop if something hurts.</p>
+      <p class="small muted" style="margin-bottom:0">Not affiliated with StrongLifts, Starting Strength, StrongFirst, YouTube or any of the teachers. Program and channel names belong to their owners.</p>`);
+}
+// How to install, for whatever they're on. Nothing once it's installed.
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; if (tab === 'settings' && !pdraft) render(); });
+window.addEventListener('appinstalled', () => { installEvt = null; if (tab === 'settings' && !pdraft) render(); });
+function installHelp() {
+  if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) return '';
+  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1), box = (t) => `<div class="small" style="background:var(--card2);border-radius:10px;padding:10px 12px;margin-bottom:12px">${t}</div>`;
+  if (ios) return box('<b>On iPhone, install it first.</b> In Safari, tap Share, then Add to Home Screen, and open it from there. The installed app keeps its own data, and Safari can clear data for sites you stop visiting.');
+  if (installEvt) return box('<div class="row"><span><b>Install the app</b><br><span class="muted">It opens from your home screen and works offline.</span></span><button class="btn sm" onclick="installEvt.prompt()">Install</button></div>');
+  if (/Android/.test(ua)) return box('<b>Install it:</b> in Chrome, tap ⋮, then Add to Home screen, then Install.');
+  return box('Made for phones. Open this link on yours to install it.');
 }
 const sub2 = (id, title, html) => `<details class="sub2" ${openSecs.has(id) ? 'open' : ''} ontoggle="openSecs[this.open?'add':'delete']('${id}')"><summary>${title}</summary>${html}</details>`;
 const GEAR_SETS = {
@@ -724,9 +801,16 @@ const GEAR_SETS = {
   'Kettlebells': () => ['Kettlebells'],
   'Bodyweight only': () => [],
 };
-function gearSet(k) { if (state.settings.eq.items.length && !confirm(`Replace your list with "${k}"?`)) return; state.settings.eq.items = GEAR_SETS[k](); save(); render(); }
+function gearSet(k) { if (SL.gearKnown(state) && !Object.keys(GEAR_SETS).some((x) => JSON.stringify(GEAR_SETS[x]()) === JSON.stringify(state.settings.eq.items)) && !confirm(`Replace your list with "${k}"?`)) return; state.settings.eq.items = GEAR_SETS[k](); state.gearSet = true; save(); render(); }
+// Quick equipment choices, for the welcome card and Ask AI.
+function gearQuick() {
+  const on = Object.keys(GEAR_SETS).find((k) => SL.gearKnown(state) && JSON.stringify(GEAR_SETS[k]()) === JSON.stringify(state.settings.eq.items));
+  return `<div class="warm">${Object.keys(GEAR_SETS).map((k) => `<button class="chip ${on === k ? 'on' : ''}" onclick="gearSet('${k}')">${k}</button>`).join('')}<button class="chip" onclick="gearOwn()">Pick my own</button></div>`;
+}
+function gearOwn() { state.gearSet = true; save(); openSection('equipment'); }
+function keepProgram() { delete state.welcome; keepData(); tab = SL.tabOn(state, 'today') ? 'today' : tab; save(); render(); window.scrollTo(0, 0); }
 function toggleItem(i) {
-  const e = state.settings.eq, x = SL.ITEMS[i], M = SLX.GEAR.Machines;
+  const e = state.settings.eq, x = SL.ITEMS[i], M = SLX.GEAR.Machines; state.gearSet = true;
   if (x !== 'Machines' && M.includes(x) && e.items.includes('Machines')) e.items = [...new Set(e.items.concat(M))].filter((y) => y !== 'Machines' && y !== x); // all but this one
   else if (x === 'Machines' && e.items.includes(x)) e.items = e.items.filter((y) => !M.includes(y));
   else e.items = e.items.includes(x) ? e.items.filter((y) => y !== x) : e.items.concat(x);
@@ -738,7 +822,7 @@ function setBar(k, v) { const n = num(v, 0), e = state.settings.eq; if (n > 0 &&
 function changeUnit(u) {
   if (u === state.settings.unit) return;
   if (state.current || state.custom.current) { alert('Finish or discard the workout in progress first.'); return; }
-  if (!confirm(`Convert everything to ${u === 'kg' ? 'kilos' : 'pounds'}? Working weights get rounded to what you can load, and your plate list resets.`)) return;
+  if (!state.welcome && !confirm(`Convert everything to ${u === 'kg' ? 'kilos' : 'pounds'}? Working weights get rounded to what you can load, and your plate list resets.`)) return;
   SL.setUnit(state, u); save(); render();
 }
 function tabSet(i, k, v) { if (k === 'on' || v.trim()) state.tabs[i][k] = k === 'on' ? v : v.trim(); save(); render(); }
@@ -778,12 +862,13 @@ function adjWeight(i, d) {
   save(); render();
 }
 function toggleWarm(i, j) { const w = state.current.lifts[i].warm; w[j] = !w[j]; save(); render(); }
+// Each tap: all reps, then fewer, then unmarked. Long sets and timed holds drop 5 at a time.
+const nextTap = (r, target) => (r === null ? target : r === 0 ? null : Math.max(0, r - (target > 15 ? 5 : 1)));
 function tapSet(i, j) {
   unlockAudio();
   const l = state.current.lifts[i], target = l.reps;
   const r = l.sets[j];
-  // null -> 5 -> 4 -> 3 -> 2 -> 1 -> 0 -> null
-  l.sets[j] = r === null ? target : r === 0 ? null : r - 1;
+  l.sets[j] = nextTap(r, target);
   save(); render();
   if (l.sets[j] === null) return;
   const allDone = state.current.lifts.every((x) => x.skipped || x.sets.every((y) => y !== null));
@@ -813,7 +898,7 @@ function undoLast() {
   // reopen the session with the recorded reps
   save(); tab = 'today'; render();
 }
-function setWeight(id, v) { const n = parseFloat(v); if (n > 0) { state.weights[id] = n; state.fails[id] = 0; save(); } }
+function setWeight(id, v) { const n = parseFloat(v); if (n >= 0 && n <= 2000) { state.weights[id] = Math.max(SL.floorFor(state, state.lifts[id].kind), n); state.fails[id] = 0; save(); } return state.weights[id]; }
 function toggleDay(d) {
   const ds = state.settings.days, i = ds.indexOf(d);
   if (i >= 0) ds.splice(i, 1); else ds.push(d);
@@ -837,9 +922,15 @@ function exportData() {
 }
 function importData(file) {
   if (!file) return;
-  file.text().then((t) => { try { state = SL.normalize(JSON.parse(t)); save(); render(); alert('Imported.'); } catch (e) { alert('Could not read that file.'); } });
+  file.text().then((t) => {
+    let next;
+    try { const b = JSON.parse(t); if (SL.validBackup(b)) next = SL.normalize(b); } catch (e) {}
+    if (!next) { alert("That isn't a Rack & Mat backup. Nothing was changed."); return; }
+    if ((state.history.length || state.custom.log.length) && !confirm('Replace everything on this phone with the backup?')) return;
+    delete next.welcome; state = next; pdraft = null; draft = null; save(); render(); alert('Imported.');
+  });
 }
-function resetAll() { if (confirm('Erase everything and start over?')) { state = SL.defaultState(); save(); stopTimer(); render(); } }
+function resetAll() { if (confirm('Erase everything and start over?')) { state = SL.newUser(new Date()); save(); stopTimer(); tab = 'settings'; openSecs.add('program'); render(); window.scrollTo(0, 0); } }
 
 function showSummary(notes) {
   const m = document.createElement('div'); m.className = 'modal';
@@ -874,13 +965,20 @@ function startTimer(sec, label) {
   state.timer = { end: Date.now() + sec * 1000, total: sec, label, fired: false };
   save(); runTimer();
 }
-function stopTimer() { state.timer = null; save(); clearInterval(tick); tick = null; $('#timer').className = ''; }
+// Keeps the screen on while resting. Phones silence the alert once they go to sleep.
+let wake = null;
+function stayAwake(on) {
+  if (on && !wake && state.settings.awake !== false && navigator.wakeLock && !document.hidden) navigator.wakeLock.request('screen').then((w) => { wake = w; w.addEventListener('release', () => { wake = null; }); if (!state.timer) stayAwake(false); }).catch(() => {});
+  else if (!on && wake) { wake.release().catch(() => {}); wake = null; }
+}
+function stopTimer() { stayAwake(false); state.timer = null; save(); clearInterval(tick); tick = null; $('#timer').className = ''; }
 function runTimer() {
   clearInterval(tick);
   const el = $('#timer');
   const upd = () => {
     const t = state.timer; if (!t) { stopTimer(); return; }
     const left = Math.round((t.end - Date.now()) / 1000);
+    if (left < -60) stayAwake(false);
     el.className = 'show' + (left <= 0 ? ' go' : '');
     $('#tLbl').textContent = left <= 0 ? 'Rest over. Lift!' : t.label;
     const a = Math.abs(left);
@@ -891,7 +989,7 @@ function runTimer() {
       if (state.settings.vibrate && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
     }
   };
-  upd(); tick = setInterval(upd, 250);
+  stayAwake(true); upd(); tick = setInterval(upd, 250);
 }
 $('#tSkip').onclick = stopTimer;
 $('#tPlus').onclick = () => { if (state.timer) { state.timer.end += 30000; state.timer.total += 30; state.timer.fired = false; save(); } };

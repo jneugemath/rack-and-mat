@@ -10,7 +10,7 @@ list.forEach((p, i) => {
   if (names.has(p.name.toLowerCase())) e('already in the app'); names.add(p.name.toLowerCase());
   if (!text(p.by, 60)) e('by (who made it) is missing or over 60 characters');
   if (!text(p.about, 160)) e('about is missing or over 160 characters');
-  if (!/^https:\/\/[^\s"'<>]+$/.test(p.source)) e('source must be an https link');
+  if (!(p.by === 'Rack & Mat' && p.source === undefined) && !/^https:\/\/[^\s"'<>]+$/.test(p.source)) e('source must be an https link');
   if (!/^\d{4}-\d\d-\d\d$/.test(p.added)) e('added must be YYYY-MM-DD');
   if (!Array.isArray(p.days) || !p.days.length || p.days.length > 7) return e('needs 1 to 7 days');
   p.days.forEach((d) => {

@@ -37,6 +37,7 @@
   const WARMUP_PCTS = [0.4, 0.6, 0.8];
 
   // ---- Equipment ---- plates: size -> pairs you have, null = plenty, 0 = none.
+  // big: size -> extra pairs of light plates that are as tall as a 45 (20 kg). Missing until someone is asked.
   const EQUIP = {
     lb: { bar: 45, bars: { ez: 25, trap: 60, ssb: 65 }, plates: { 45: null, 35: null, 25: null, 10: null, 5: null, 2.5: null }, db: { min: 5, max: 50, step: 5 } },
     kg: { bar: 20, bars: { ez: 10, trap: 25, ssb: 30 }, plates: { 25: null, 20: null, 15: null, 10: null, 5: null, 2.5: null, 1.25: null }, db: { min: 2.5, max: 25, step: 2.5 } },
@@ -57,7 +58,8 @@
   // Equipment as seen by one kind of bar.
   const eqFor = (state, kind) => { const eq = state.settings.eq; return kind in eq.bars ? Object.assign({}, eq, { bar: eq.bars[kind] }) : eq; };
   const r2 = (n) => Math.round(n * 100) / 100;
-  const plateSizes = (eq) => Object.keys(eq.plates).map(Number).filter((p) => eq.plates[p] !== 0).sort((x, y) => y - x);
+  const pairs = (eq, p) => (eq.plates[p] === null ? Infinity : eq.plates[p] + ((eq.big || {})[p] || 0));
+  const plateSizes = (eq) => Object.keys(eq.plates).map(Number).filter((p) => pairs(eq, p) > 0).sort((x, y) => y - x);
   const barStep = (eq) => { const p = plateSizes(eq); return p.length ? 2 * p[p.length - 1] : 5; };
 
   // Plates for one side, or null if this weight can't be made with the plates you have.
@@ -66,7 +68,7 @@
     const go = (left, i) => {
       if (left < 0.01) return [];
       if (i >= sizes.length || dead.has(left + '|' + i)) return null;
-      const p = sizes[i], cap = eq.plates[p] === null ? Infinity : eq.plates[p];
+      const p = sizes[i], cap = pairs(eq, p);
       for (let n = Math.min(cap, Math.floor((left + 0.001) / p)); n >= 0; n--) {
         const rest = go(r2(left - n * p), i + 1);
         if (rest) return Array(n).fill(p).concat(rest);
@@ -81,7 +83,7 @@
   function sideSums(limit, eq) {
     let sums = new Set([0]);
     for (const p of plateSizes(eq)) {
-      const cap = eq.plates[p] === null ? Infinity : eq.plates[p], next = new Set(sums);
+      const cap = pairs(eq, p), next = new Set(sums);
       sums.forEach((x) => { for (let n = 1; n <= cap && x + n * p <= limit + 0.001; n++) { const t = r2(x + n * p); if (next.has(t) && cap === Infinity) break; next.add(t); } });
       sums = next;
     }
@@ -89,6 +91,26 @@
   }
   // Heaviest weight you can load that isn't over this one.
   const closest = (total, eq) => (total <= eq.bar ? eq.bar : r2(eq.bar + 2 * Math.max(...sideSums((total - eq.bar) / 2, eq))));
+
+  // Lifts that start with the bar on the floor need a full-size plate on each side to sit at the right height.
+  const fromFloor = (kind, name) => (kind === 'barbell' || kind === 'trap') && /deadlift|\brow\b|clean|snatch/i.test(name) && !/romanian|\brdl\b|upright|seal|hang|t-bar/i.test(name);
+  const fullSize = (state) => (state.settings.unit === 'kg' ? 20 : 45);
+  // How to load one side, inside out: { side: [{ w, big }], low } or null if it can't be made.
+  // low: the bar would sit lower than it does with a 45 on.
+  function loadBar(state, kind, name, total) {
+    const eq = eqFor(state, kind), full = fullSize(state), floor = fromFloor(kind, name), base = plates(total, eq);
+    if (!base) return null;
+    const label = (list, e) => { // regular plates first, full-size ones only when those run out
+      const used = {};
+      return list.map((w) => { used[w] = (used[w] || 0) + 1; return { w, big: e.plates[w] !== null && used[w] > e.plates[w] }; });
+    };
+    if (!floor || base.some((w) => w >= full)) return { side: label(base, eq), low: false };
+    for (const w of Object.keys(eq.big || {}).map(Number).filter((p) => eq.big[p] > 0).sort((a, b) => b - a)) {
+      const left = Object.assign({}, eq, { big: Object.assign({}, eq.big, { [w]: eq.big[w] - 1 }) }), rest = plates(r2(total - 2 * w), left);
+      if (rest) return { side: [{ w, big: true }].concat(label(rest, left)), low: false };
+    }
+    return { side: label(base, eq), low: true };
+  }
 
   const stepFor = (state, kind) => (isBar(kind) ? barStep(state.settings.eq) : kind === 'dumbbell' ? state.settings.eq.db.step || 5 : state.settings.unit === 'kg' ? 2.5 : 5);
   const floorFor = (state, kind) => (isBar(kind) ? eqFor(state, kind).bar : 0);
@@ -125,9 +147,18 @@
       yoga: {
         log: {},  // date -> { done, feel, note }
         plan: {}, // date -> { id, title, min, ctx, wants, sig }
-        set: { days: [0, 1, 2, 3, 4, 5, 6], liftMin: 10, restMin: 15, level: 1, types: [] },
+        set: { days: [0, 1, 2, 3, 4, 5, 6], liftMin: 10, restMin: 15, level: 1, types: [], off: [] },
       },
     };
+  }
+
+  // Someone's first visit. They start today and get asked to pick a program.
+  const newUser = (now) => { const s = defaultState(); s.settings.start = localISO(now); s.welcome = true; return s; };
+  // Is this really one of our backups? Ids end up inside the page, so they have to be plain.
+  function validBackup(b) {
+    if (!b || typeof b !== 'object' || Array.isArray(b) || !b.settings || !b.weights || !Array.isArray(b.history)) return false;
+    const ids = Object.keys(b.weights).concat(Object.keys(b.lifts || {}), (b.tabs || []).map((t) => t.id), ((b.custom || {}).routines || []).flatMap((r) => [r.id, r.tab || 'custom']), Object.keys(b.bw || {}), Object.keys((b.yoga || {}).plan || {}));
+    return ids.every((x) => /^[\w-]+$/.test(String(x)));
   }
 
   // Fill in anything missing from saved data (older versions, old backups).
@@ -173,9 +204,11 @@
   // Warmup sets: 40/60/80% of the work weight, rounded to what the bar can hold. Barbell lifts only.
   function warmups(state, id, work) {
     if (!state.lifts[id] || !isBar(state.lifts[id].kind)) return [];
-    const out = [];
+    const out = [], { kind, name } = state.lifts[id], eq = eqFor(state, kind);
+    const big = fromFloor(kind, name) ? Object.keys(eq.big || {}).map(Number).filter((p) => eq.big[p] > 0) : [];
+    const least = big.length ? eq.bar + 2 * Math.min(...big) : 0; // off the floor, start with full-size plates on
     for (const p of WARMUP_PCTS) {
-      const w = roundFor(state, state.lifts[id].kind, work * p);
+      const w = Math.max(least, roundFor(state, kind, work * p));
       if (w >= work || (out.length && out[out.length - 1].weight === w)) continue;
       out.push({ pct: p, weight: w });
     }
@@ -259,8 +292,14 @@
       return Object.assign(e ? pick(state, e) : { name, kind: 'other', weight: 0, inc: 0 }, { sets, reps });
     }) })) };
   }
+  // True once someone has told the app what they have.
+  const gearKnown = (state) => !!state.gearSet || JSON.stringify([state.settings.eq.items, state.settings.eq.other]) !== JSON.stringify([newEquip('lb').items, '']);
+  const gearText = (state) => {
+    const eq = state.settings.eq, on = eq.items.filter((x) => !eq.items.includes('Machines') || !X.GEAR.Machines.includes(x)).concat(eq.items.includes('Machines') ? 'All machines' : [], eq.other.trim() || []);
+    return on.length === 0 ? 'None, bodyweight only' : on.length > 8 ? on.slice(0, 6).join(', ') + ` and ${on.length - 6} more` : on.join(', ');
+  };
   // Equipment a program needs that isn't on your list.
-  const missingGear = (state, p) => [...new Set(p.days.flatMap((d) => d.ex).flatMap(([name]) => ((findExercise(name) || { needs: [] }).needs).filter((any) => !any.some((x) => hasGear(state, x))).map((any) => any.join(' or '))))];
+  const missingGear = (state, p) => [...new Set(p.days.flatMap((d) => d.ex.map((e) => (Array.isArray(e) ? e[0] : BUILTIN[e.id].name))).flatMap((name) => ((findExercise(name) || { needs: [] }).needs).filter((any) => !any.some((x) => hasGear(state, x))).map((any) => any.join(' or '))))];
   function checkDraft(p) {
     if (!p.name.trim()) return 'Give the program a name.';
     if (!p.days.length) return 'Add at least one day.';
@@ -317,19 +356,20 @@
     const s = state.settings, u = s.unit, eq = s.eq, has = (x) => eq.items.includes(x), bars = Object.keys(BARS).filter((k) => has(BARS[k]));
     const gear = eq.items.filter((x) => !['Dumbbells', 'Kettlebells', 'Machines'].concat(Object.values(BARS)).includes(x));
     if (has('Machines')) gear.push('a full set of gym machines and cables');
-    if (bars.length) gear.unshift(`${bars.map((k) => `${BARS[k].toLowerCase()} (${eqFor(state, k).bar} ${u})`).join(', ')} with plates: ${plateSizes(eq).map((p) => p + (eq.plates[p] === null ? '' : ` (${eq.plates[p]} pair${eq.plates[p] === 1 ? '' : 's'})`)).join(', ')} ${u}`);
+    if (bars.length) gear.unshift(`${bars.map((k) => `${BARS[k].toLowerCase()} (${eqFor(state, k).bar} ${u})`).join(', ')} with plates: ${plateSizes(eq).map((p) => p + (eq.plates[p] === null ? '' : ` (${pairs(eq, p)} pair${pairs(eq, p) === 1 ? '' : 's'})`)).join(', ')} ${u}`);
     if (has('Dumbbells')) gear.push(`dumbbells from ${eq.db.min} to ${eq.db.max} ${u} in steps of ${eq.db.step}`);
     if (has('Kettlebells')) gear.push(eq.kb.length ? `kettlebells: ${eq.kb.join(', ')} ${u}` : 'kettlebells');
     if (eq.other.trim()) gear.push(eq.other.trim());
     const known = programLifts(state).map((id) => `${liftName(state, id)} ${state.weights[id]} ${u}`).join(', ');
     const ex = `{"name": "Goblet Squat", "sets": 3, "reps": 10, "weight": 25, "type": "dumbbell"${o.program ? ', "add": 5' : ''}}`;
     return [
-      o.program ? `Design a strength program I can repeat. I train ${s.days.length} days a week, rotating through the program's days in order.` : 'Design one workout for me.',
+      o.program ? `Design a ${{ cardio: 'cardio', both: 'combined strength and cardio' }[o.focus] || 'strength'} program I can repeat. I train ${s.days.length} days a week, rotating through the program's days in order.` : `Design one ${{ cardio: 'cardio', both: 'combined strength and cardio' }[o.focus] || 'strength'} workout for me.`,
       `Goal: ${o.goal.trim() || 'general strength and fitness'}.`,
       `Time: about ${o.minutes} minutes${o.program ? ' per workout' : ''}, rest between sets included.`,
       `Equipment: ${gear.join('; ') || 'none, bodyweight only'}. Use only this.`,
       `My current working weights: ${known}.`,
       o.avoid.trim() ? `Avoid or work around: ${o.avoid.trim()}.` : '',
+      o.focus === 'cardio' || o.focus === 'both' ? 'Cardio can use the equipment above, or walking, running and bodyweight moves. For anything timed, end the name with (sec) or (min) and put the time in "reps", like {"name": "Easy Run (min)", "sets": 1, "reps": 20, "weight": 0, "type": "other"} or intervals like {"name": "Fast Bike (sec)", "sets": 8, "reps": 30, "weight": 0, "type": "other"}.' : '',
       'If something important is unclear, make a sensible, conservative choice instead of asking.',
       '',
       `Reply with a sentence or two on why, then one JSON code block in exactly this shape. Weights are numbers in ${u}, 0 for bodyweight. Dumbbell and kettlebell weight is for each one. "type" is ${Object.keys(KINDS).map((k) => `"${k}"`).join(', ')} (ez, trap and ssb are the EZ curl, trap and safety squat bars; their weights include the bar). "reps" is one number, not a range.${o.program ? ' "add" is how much weight to add after a successful workout, 0 for none.' : ''}`,
@@ -399,6 +439,7 @@
   const SLACK = 2; // "about 10 min" allows up to 12
   const REST = { ctx: 'rest', wants: ['full', 'energy'], key: [] };
   const CUSTOM = { ctx: 'custom', wants: ['hips', 'shoulders', 'back', 'hamstrings'], key: [] };
+  const byOf = (v) => v.by || 'Yoga With Adriene';
   const BAD = ['Too hard', 'Sore', "Didn't like it"];
 
   // ---- Tabs ---- kind: program, workouts, cardio, yoga, history or progress. People can add workouts and cardio tabs.
@@ -465,7 +506,7 @@
     lib.videos.forEach((v) => {
       if (v.id === avoid || v.min > target + SLACK || v.level > cap) return;
       if (v.type !== 'flow' && !s.types.includes(v.type)) return;
-      if (BAD.includes(rated[v.id])) return;
+      if (BAD.includes(rated[v.id]) || s.off.includes(byOf(v))) return;
       let n = v.focus.some((f) => need.wants.includes(f)) ? 4 : 0;
       if (v.focus.some((f) => need.key.includes(f))) n += 2;
       n -= Math.abs(target - v.min) * 0.25;
@@ -485,7 +526,7 @@
     });
     return best;
   }
-  const entry = (v, need, sig) => ({ id: v.id, title: v.title, by: v.by || 'Yoga With Adriene', min: v.min, ctx: need.ctx, wants: need.wants, key: need.key, sig });
+  const entry = (v, need, sig) => ({ id: v.id, title: v.title, by: byOf(v), min: v.min, ctx: need.ctx, wants: need.wants, key: need.key, sig });
 
   // Fills this week (and next week, once it is Saturday). Done days never change. Other days from
   // today on are re-picked only when their settings, lifting day or ratings change.
@@ -500,7 +541,7 @@
       if (e && locked(d)) continue;
       if (!s.days.includes(fromISO(d).getDay())) { delete y.plan[d]; continue; }
       const need = lifts[d] || REST;
-      const sig = [need.ctx, need.wants.join('+'), need.key.join('+'), need === REST ? s.restMin : s.liftMin, s.level, s.types.slice().sort().join('+')].join('|');
+      const sig = [need.ctx, need.wants.join('+'), need.key.join('+'), need === REST ? s.restMin : s.liftMin, s.level, s.types.slice().sort().join('+')].concat(s.off.length ? 'off:' + s.off.slice().sort().join('+') : []).join('|');
       if (e && e.sig === sig && !BAD.includes(rated[e.id])) continue;
       const v = pickYoga(lib, y, d, need);
       if (v) y.plan[d] = entry(v, need, sig); else delete y.plan[d];
@@ -602,8 +643,8 @@
   }
 
   const api = {
-    BUILTIN, TEMPLATES, ITEMS, EQUIP, KINDS, BARS, BELLS, isBar, eqFor, hasGear, canDo, bump, pick, findExercise, clone, plates, closest, plateSizes, barStep, stepFor, floorFor, roundFor, defaultState, normalize, liftName, dayLabel, nextDay, programLifts,
-    warmups, newSession, liftSucceeded, finishSession, programDraft, programFrom, missingGear, checkDraft, setProgram, setUnit, aiPrompt, readAI,
+    BUILTIN, TEMPLATES, ITEMS, EQUIP, KINDS, BARS, BELLS, isBar, eqFor, fromFloor, fullSize, loadBar, hasGear, canDo, bump, pick, findExercise, clone, plates, closest, plateSizes, barStep, stepFor, floorFor, roundFor, defaultState, newUser, validBackup, normalize, liftName, dayLabel, nextDay, programLifts,
+    warmups, newSession, liftSucceeded, finishSession, programDraft, programFrom, missingGear, gearKnown, gearText, byOf, checkDraft, setProgram, setUnit, aiPrompt, readAI,
     DAY_NAMES, PRESETS, upcoming, sameDay, localISO, addDays, dayGap, findTab, tabOn, addTab, removeTab, cardioWeeks, fillYoga, swapYoga, spreadDays, yogaWeeks,
     breakDays, endBreak, backupDue, reminder, startCustom, finishCustom, customSet, bwAverage,
   };
