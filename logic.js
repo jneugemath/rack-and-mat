@@ -32,6 +32,7 @@
       history: [],
       current: null,
       settings: { restSuccess: 180, restFail: 300, sound: true, vibrate: true, days: [1, 3, 5], start: '2027-01-10' }, // start: first day for lifting and yoga
+      bw: {}, // date -> bodyweight in lb
       yoga: {
         log: {},  // date -> { done, feel, note }
         plan: {}, // date -> { id, title, min, ctx, sig }
@@ -143,6 +144,10 @@
     st.settings = Object.assign(d.settings, y.set && y.set.start ? { start: y.set.start } : {}, (saved && saved.settings) || {});
     st.yoga = { log: y.log || {}, plan: y.plan || {}, set: Object.assign(d.yoga.set, y.set || {}) };
     delete st.yoga.set.start; // moved to settings
+    if (!saved || !saved.bw) { // older versions only kept bodyweight inside workouts
+      st.bw = {};
+      st.history.forEach((h) => { if (h.bodyweight) st.bw[localISO(new Date(h.date))] = h.bodyweight; });
+    }
     return st;
   }
 
@@ -254,7 +259,13 @@
     return { now: all.filter((w) => w.start >= wk), past: all.filter((w) => w.start < wk).reverse() };
   }
 
-  const api = { normalize, localISO, fillYoga, swapYoga, spreadDays, yogaWeeks, DAY_NAMES, PRESETS, upcoming, sameDay, BAR, LIFTS, WORKOUTS, round5, defaultState, warmups, plates, newSession, liftSucceeded, finishSession };
+  // Average of the bodyweights logged in the 7 days ending on a date.
+  function bwAverage(bw, date) {
+    const from = addDays(date, -6), v = Object.keys(bw).filter((d) => d >= from && d <= date).map((d) => bw[d]);
+    return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10 : null;
+  }
+
+  const api = { bwAverage, addDays, dayGap, normalize, localISO, fillYoga, swapYoga, spreadDays, yogaWeeks, DAY_NAMES, PRESETS, upcoming, sameDay, BAR, LIFTS, WORKOUTS, round5, defaultState, warmups, plates, newSession, liftSucceeded, finishSession };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SL = api;
 })(this);

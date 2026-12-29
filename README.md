@@ -19,7 +19,7 @@ Workouts alternate A, B, A, B.
 - **Misses:** miss a rep and you repeat that weight next time. Miss the same weight 3 times in a row and it drops 10% (StrongLifts deload rule).
 - **Warmups:** 40%, 60%, 80% of the work weight, rounded to 5 lb, never below the 45 lb bar. Duplicates are hidden.
 - **Rest timer:** starts on its own when you tap a work set. 3:00 after a good set, 5:00 after a missed one. Both are adjustable in Settings.
-- **Bodyweight:** entered at the top of each workout. Charted on the Progress tab.
+- **Bodyweight:** log it any day on the Progress tab, or at the top of a workout. One chart, with a 7-day average.
 
 ## Using it
 

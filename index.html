@@ -110,9 +110,9 @@
   <button data-tab="settings"><span>⚙️</span>Settings</button>
 </nav>
 
-<script src="logic.js?v=6"></script>
+<script src="logic.js?v=7"></script>
 <script>
-if (!SL.fillYoga && !sessionStorage.getItem('sl-reloaded')) {
+if (!SL.bwAverage && !sessionStorage.getItem('sl-reloaded')) {
   sessionStorage.setItem('sl-reloaded', '1');
   location.reload();
 }
@@ -133,7 +133,7 @@ function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catc
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmtDate = (iso) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-const lastBW = () => { for (let i = state.history.length - 1; i >= 0; i--) if (state.history[i].bodyweight) return state.history[i].bodyweight; return null; };
+const lastBW = () => { const d = Object.keys(state.bw).sort().pop(); return d ? state.bw[d] : null; };
 function schedText(date) {
   const now = new Date();
   if (SL.sameDay(date, now)) return 'Today';
@@ -320,7 +320,8 @@ function chart(points, color) {
   if (points.length < 2) return `<div class="muted small" style="padding:20px 0">Need at least 2 workouts to chart.</div>`;
   const W = 320, H = 140, P = 22;
   const ys = points.map((p) => p.y), lo = Math.min(...ys), hi = Math.max(...ys), span = hi - lo || 1;
-  const X = (i) => P + (i * (W - 2 * P)) / (points.length - 1);
+  const x0 = points[0].x, xs = x0 === undefined ? 0 : points[points.length - 1].x - x0; // spaced by date when x is given
+  const X = (i) => 44 + (xs ? (points[i].x - x0) / xs : i / (points.length - 1)) * (W - 54); // room for labels
   const Y = (y) => H - P - ((y - lo) / span) * (H - 2 * P);
   const d = points.map((p, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p.y).toFixed(1)).join(' ');
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
@@ -339,10 +340,24 @@ function viewProgress() {
     out += `<div class="card"><div class="row"><h2>${SL.LIFTS[id].name}</h2>
       <span class="small muted">now ${state.weights[id]} · best ${best}</span></div>${chart(pts, '#e5483b')}</div>`;
   }
-  const bw = state.history.filter((h) => h.bodyweight).map((h) => ({ y: h.bodyweight }));
-  out = `<div class="card"><div class="row"><h2>Bodyweight</h2><span class="small muted">${bw.length ? 'latest ' + bw[bw.length - 1].y + ' lb' : ''}</span></div>
-    ${chart(bw, '#35c26b')}</div>` + out;
-  return out;
+  return viewWeight() + out;
+}
+
+let bwAll = false;
+function viewWeight() {
+  const today = SL.localISO(new Date()), days = Object.keys(state.bw).sort(), last = days[days.length - 1];
+  const pts = days.map((d) => ({ y: state.bw[d], x: SL.dayGap(d, days[0]) }));
+  const avg = last ? SL.bwAverage(state.bw, last) : null, recent = days.slice().reverse();
+  return `<div class="card"><div class="row"><h2>Bodyweight</h2><span class="small muted">${last ? `latest ${state.bw[last]} · 7-day avg ${avg} lb` : ''}</span></div>
+    <div class="row" style="margin-top:12px;gap:8px">
+      <input type="number" inputmode="decimal" step="0.1" id="bwVal" aria-label="Weight in pounds" placeholder="${lastBW() || 'lb'}" style="width:92px">
+      <input type="date" id="bwDate" aria-label="Date" class="ynote" style="margin:0;flex:1;min-width:0" value="${today}" max="${today}">
+      <button class="btn sm" onclick="logBW()">Log</button></div>
+    ${pts.length < 2 ? '<div class="muted small" style="padding:16px 0 4px">Log at least 2 days to see a chart.</div>' : chart(pts, '#35c26b')}
+    ${recent.length ? `<ul class="list">${(bwAll ? recent : recent.slice(0, 5)).map((d) => `<li class="row small"><span>${yDate(d)}</span>
+      <span><b>${state.bw[d]} lb</b> <button class="btn sm ghost" style="margin-left:8px" aria-label="Delete ${yDate(d)}" onclick="delBW('${d}')">✕</button></span></li>`).join('')}</ul>` : ''}
+    ${recent.length > 5 ? `<button class="btn sm ghost" style="margin-top:8px" onclick="bwAll=!bwAll;render()">${bwAll ? 'Show fewer' : 'Show all'}</button>` : ''}
+  </div>`;
 }
 
 function viewSettings() {
@@ -390,7 +405,19 @@ function startWorkout() {
   state.current.bodyweight = null;
   save(); render();
 }
-function setBW(v) { state.current.bodyweight = v ? Math.round(parseFloat(v) * 10) / 10 : null; save(); }
+function setBW(v) { // from the workout screen
+  const w = cleanBW(v), d = SL.localISO(new Date(state.current.date));
+  state.current.bodyweight = w;
+  if (w) state.bw[d] = w;
+  save();
+}
+const cleanBW = (v) => { const n = Math.round(parseFloat(v) * 10) / 10; return n > 0 && n < 1500 ? n : null; };
+function logBW() {
+  const w = cleanBW($('#bwVal').value), d = $('#bwDate').value;
+  if (!w || !d) { alert('Enter a weight and a date.'); return; }
+  state.bw[d] = w; save(); render();
+}
+function delBW(d) { if (confirm('Delete this weight?')) { delete state.bw[d]; save(); render(); } }
 function adjWeight(i, d) {
   const l = state.current.lifts[i];
   l.weight = Math.max(SL.BAR, l.weight + d);
@@ -425,9 +452,9 @@ function cancelWorkout() { if (confirm('Discard this workout?')) { state.current
 function undoLast() {
   if (!state._undo) { alert('Nothing to undo.'); return; }
   if (!confirm('Undo the last workout and reopen it?')) return;
-  const keepSettings = state.settings, keepYoga = state.yoga;
+  const keepSettings = state.settings, keepYoga = state.yoga, keepBW = state.bw;
   const prev = JSON.parse(state._undo);
-  state = SL.normalize(Object.assign(prev, { settings: keepSettings, yoga: keepYoga }));
+  state = SL.normalize(Object.assign(prev, { settings: keepSettings, yoga: keepYoga, bw: keepBW }));
   delete state._undo; state.timer = null;
   // reopen the session with the recorded reps
   save(); tab = 'today'; render();
