@@ -1,4 +1,4 @@
-# 3x5 Tracker
+# Rack & Mat
 
 A small lifting, cardio and yoga tracker that runs in your phone's browser. No account, no server. Data stays on the phone.
 

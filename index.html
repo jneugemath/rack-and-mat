@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#111418">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="3x5">
-<title>3x5 Tracker</title>
+<meta name="apple-mobile-web-app-title" content="Rack &amp; Mat">
+<title>Rack &amp; Mat</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -812,7 +812,7 @@ function reminderFile() {
 }
 function exportData() {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-  const name = '3x5-backup-' + SL.localISO(new Date()) + '.json', file = new File([blob], name, { type: 'application/json' });
+  const name = 'rack-and-mat-backup-' + SL.localISO(new Date()) + '.json', file = new File([blob], name, { type: 'application/json' });
   const done = () => { state.lastExport = SL.localISO(new Date()); delete state.backupLater; save(); render(); };
   const download = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); done(); };
   // On phones the share sheet lets you save it to Files or Drive.
