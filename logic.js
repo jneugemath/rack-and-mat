@@ -32,6 +32,7 @@
       history: [],
       current: null,
       settings: { restSuccess: 180, restFail: 300, sound: true, vibrate: true, days: [1, 3, 5] },
+      yoga: { log: {} }, // date -> { done, feel, note }
     };
   }
 
@@ -131,7 +132,33 @@
     return out;
   }
 
-  const api = { DAY_NAMES, PRESETS, upcoming, sameDay, BAR, LIFTS, WORKOUTS, round5, defaultState, warmups, plates, newSession, liftSucceeded, finishSession };
+  // ---- Yoga ----
+  // plan: contents of yoga.json. Dates are local YYYY-MM-DD strings, so they compare as text.
+  const localISO = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+
+  // Splits the plan into today's session, current/upcoming weeks (soonest first) and past weeks (newest first).
+  function yogaWeeks(plan, now) {
+    const t = localISO(now);
+    const weeks = plan.weeks.filter((w) => w.days.length).sort((a, b) => (a.start < b.start ? -1 : 1));
+    const isPast = (w) => w.days[w.days.length - 1].date < t;
+    let today = null;
+    weeks.forEach((w) => w.days.forEach((d) => { if (d.date === t) today = d; }));
+    return { today, now: weeks.filter((w) => !isPast(w)), past: weeks.filter(isPast).reverse() };
+  }
+
+  // Plain-text log of the last 14 days, to paste into a chat.
+  function yogaReport(plan, log, now) {
+    const t = localISO(now), from = localISO(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 13));
+    const lines = [];
+    plan.weeks.forEach((w) => w.days.forEach((d) => {
+      if (d.date < from || (d.date > t && !log[d.date])) return;
+      const l = log[d.date] || {};
+      lines.push([d.date, d.title, l.done ? 'done' : 'not done', l.feel, l.note].filter(Boolean).join(' | '));
+    }));
+    return 'My yoga log:\n' + lines.sort().join('\n');
+  }
+
+  const api = { localISO, yogaWeeks, yogaReport, DAY_NAMES, PRESETS, upcoming, sameDay, BAR, LIFTS, WORKOUTS, round5, defaultState, warmups, plates, newSession, liftSucceeded, finishSession };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SL = api;
 })(this);

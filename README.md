@@ -27,6 +27,10 @@ Tap a set circle to log 5 reps. Tap again to lower it to 4, 3, 2, 1, 0, then bac
 
 Finish Workout logs it and sets the next weights. The last workout can be undone from History.
 
+## Yoga
+
+The Yoga tab shows a weekly Yoga With Adriene plan, one video a day. The plan lives in `yoga.json` and a new week is added every Saturday. Done marks, ratings and notes stay on the phone.
+
 ## Install on your phone
 
 1. Turn on GitHub Pages: repo **Settings → Pages → Deploy from a branch → main / root**.
@@ -43,4 +47,5 @@ Everything lives in the browser's local storage. Use **Settings → Export** now
 
 - `index.html` app UI
 - `logic.js` program rules (progression, deloads, warmups, plates)
+- `yoga.json` weekly yoga plan. Run `node check-yoga.js` after editing it. No `VERSION` bump needed.
 - `sw.js` offline cache. Bump `VERSION` after edits.

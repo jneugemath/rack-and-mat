@@ -69,6 +69,14 @@
   .up { color: var(--good); } .rep { color: var(--warn); } .dl { color: var(--accent); }
   .chart { width: 100%; height: 140px; display: block; }
   label.field { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .ylink { color: var(--text); text-decoration: none; font-weight: 700; }
+  a.btn { display: block; text-align: center; text-decoration: none; margin-top: 12px; }
+  .yday { display: flex; align-items: center; gap: 12px; }
+  .yday > div { flex: 1; min-width: 0; }
+  .ycheck { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--card2); border: 2px solid var(--line); font-size: 20px; font-weight: 800; color: transparent; }
+  .ycheck.on { background: var(--good); border-color: var(--good); color: #08240f; }
+  .ynote { width: 100%; margin-top: 10px; background: var(--card2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; }
+  summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
   .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; z-index: 20; }
   .modal .sheet { background: var(--card); width: 100%; max-width: 560px; margin: 0 auto; border-radius: 18px 18px 0 0;
     padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); }
@@ -96,20 +104,22 @@
 
 <nav>
   <button data-tab="today" class="on"><span>🏋️</span>Workout</button>
+  <button data-tab="yoga"><span>🧘</span>Yoga</button>
   <button data-tab="history"><span>📅</span>History</button>
   <button data-tab="progress"><span>📈</span>Progress</button>
   <button data-tab="settings"><span>⚙️</span>Settings</button>
 </nav>
 
-<script src="logic.js?v=3"></script>
+<script src="logic.js?v=4"></script>
 <script>
-if (!SL.upcoming && !sessionStorage.getItem('sl-reloaded')) {
+if (!SL.yogaWeeks && !sessionStorage.getItem('sl-reloaded')) {
   sessionStorage.setItem('sl-reloaded', '1');
   location.reload();
 }
 const KEY = 'stronglifts-3x5-v1';
 let state = load();
 let tab = 'today';
+let yoga = null, yogaErr = false, yogaPastOpen = false;
 
 function load() {
   try {
@@ -152,8 +162,10 @@ function hardRefresh() {
 function renderInner() {
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   $('#hdrSub').textContent = state.current ? 'Workout ' + state.current.type + ' in progress' : 'Next: Workout ' + state.next + nextWhen();
+  if (tab === 'yoga') $('#hdrSub').textContent = 'Yoga With Adriene';
   const v = $('#view');
   if (tab === 'today') v.innerHTML = state.current ? viewSession() : viewNext();
+  if (tab === 'yoga') v.innerHTML = viewYoga();
   if (tab === 'history') v.innerHTML = viewHistory();
   if (tab === 'progress') v.innerHTML = viewProgress();
   if (tab === 'settings') v.innerHTML = viewSettings();
@@ -223,6 +235,58 @@ function liftCard(l, i) {
     <div class="sets">${l.sets.map((r, j) => `<button class="set ${r === null ? '' : r >= def.reps ? 'done' : 'miss'}"
       onclick="tapSet(${i},${j})">${r === null ? def.reps : r}</button>`).join('')}</div>
   </div>`;
+}
+
+// ---------- Yoga ----------
+// The plan comes from yoga.json (updated weekly). Check marks and notes stay on this phone.
+const YOGA_FEELS = ['Good', 'Too easy', 'Too hard', 'Sore', "Didn't like it"];
+function loadYoga() {
+  fetch('yoga.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then((d) => { const changed = JSON.stringify(d) !== JSON.stringify(yoga); yoga = d; yogaErr = false; if (changed && tab === 'yoga') render(); })
+    .catch(() => { yogaErr = true; if (!yoga && tab === 'yoga') render(); });
+}
+const yLog = (date) => state.yoga.log[date] || {};
+function yogaSet(date, patch) { state.yoga.log[date] = Object.assign({}, yLog(date), patch); save(); }
+function yogaDone(date) { yogaSet(date, { done: !yLog(date).done }); render(); }
+function yogaFeel(date, i) { const f = YOGA_FEELS[i]; yogaSet(date, yLog(date).feel === f ? { feel: null } : { feel: f, done: true }); render(); }
+const yUrl = (d) => 'https://www.youtube.com/watch?v=' + encodeURIComponent(d.video);
+const yDate = (date) => fmtDate(date + 'T12:00:00');
+
+function yogaRow(d) {
+  const l = yLog(d.date);
+  return `<li class="yday"><div><div class="small muted">${yDate(d.date)} · ${esc(d.min)} min${l.feel ? ' · ' + esc(l.feel) : ''}</div>
+    <a class="ylink" href="${yUrl(d)}" target="_blank" rel="noopener">${esc(d.title)}</a></div>
+    <button class="ycheck ${l.done ? 'on' : ''}" aria-label="Done, ${yDate(d.date)}" aria-pressed="${!!l.done}" onclick="yogaDone('${esc(d.date)}')">✓</button></li>`;
+}
+function viewYoga() {
+  if (!yoga) return `<div class="card muted">${yogaErr ? "Couldn't load the yoga plan. Check your connection and reopen the app." : 'Loading…'}</div>`;
+  const w = SL.yogaWeeks(yoga, new Date());
+  let out = '';
+  if (w.today) {
+    const d = w.today, l = yLog(d.date);
+    out += `<div class="card">
+      <div class="row"><span class="small up"><b>Today</b></span><span class="small muted">${esc(d.min)} min</span></div>
+      <h2 style="margin-top:4px">${esc(d.title)}</h2>
+      ${d.tip ? `<div class="small muted" style="margin-top:4px">${esc(d.tip)}</div>` : ''}
+      <a class="btn" href="${yUrl(d)}" target="_blank" rel="noopener">Open video</a>
+      <button class="btn ghost" style="margin-top:10px" onclick="yogaDone('${esc(d.date)}')">${l.done ? '✓ Done' : 'Mark done'}</button>
+      <div class="warm">${YOGA_FEELS.map((f, i) => `<button class="chip ${l.feel === f ? 'on' : ''}" onclick="yogaFeel('${esc(d.date)}',${i})">${f}</button>`).join('')}</div>
+      <input class="ynote" placeholder="Notes" aria-label="Notes" value="${esc(l.note || '')}" onchange="yogaSet('${esc(d.date)}',{note:this.value})">
+    </div>`;
+  }
+  if (!w.now.length) out += `<div class="card muted">${yoga.weeks.length ? 'No plan for this week yet.' : 'Your first week shows up here on Saturday, Jan 9.'} New weeks arrive on Saturdays.</div>`;
+  out += w.now.map((k) => `<div class="card"><h3 style="margin-top:0">Week of ${yDate(k.start)}</h3>
+    ${k.note ? `<p class="small muted" style="margin:0 0 6px">${esc(k.note)}</p>` : ''}<ul class="list">${k.days.map(yogaRow).join('')}</ul></div>`).join('');
+  if (w.past.length) out += `<details class="card" ${yogaPastOpen ? 'open' : ''} ontoggle="yogaPastOpen=this.open"><summary>Past weeks</summary>
+    ${w.past.map((k) => `<h3>Week of ${yDate(k.start)}</h3><ul class="list">${k.days.map(yogaRow).join('')}</ul>`).join('')}</details>`;
+  if (Object.keys(state.yoga.log).length) out += `<button class="btn ghost" onclick="copyYoga(this)">Copy my yoga log for Claude</button>
+    <p class="small muted" style="text-align:center">Your marks stay on this phone. Paste them to Claude to shape next week.</p>`;
+  return out;
+}
+function copyYoga(btn) {
+  const text = SL.yogaReport(yoga, state.yoga.log, new Date());
+  const ok = () => { btn.textContent = 'Copied'; }, no = () => prompt('Copy this:', text);
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(ok, no); else no();
 }
 
 function viewHistory() {
@@ -347,9 +411,9 @@ function cancelWorkout() { if (confirm('Discard this workout?')) { state.current
 function undoLast() {
   if (!state._undo) { alert('Nothing to undo.'); return; }
   if (!confirm('Undo the last workout and reopen it?')) return;
-  const keepSettings = state.settings;
+  const keepSettings = state.settings, keepYoga = state.yoga;
   const prev = JSON.parse(state._undo);
-  state = Object.assign(SL.defaultState(), prev, { settings: keepSettings });
+  state = Object.assign(SL.defaultState(), prev, { settings: keepSettings, yoga: keepYoga });
   delete state._undo; state.timer = null;
   // reopen the session with the recorded reps
   save(); tab = 'today'; render();
@@ -429,10 +493,11 @@ $('#tPlus').onclick = () => { if (state.timer) { state.timer.end += 30000; state
 $('#tMinus').onclick = () => { if (state.timer) { state.timer.end -= 30000; save(); } };
 
 document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; render(); window.scrollTo(0, 0); }));
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state.timer) runTimer(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (state.timer) runTimer(); loadYoga(); });
 
 if (state.timer) runTimer();
 render();
+loadYoga();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
