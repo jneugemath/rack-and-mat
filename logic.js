@@ -31,7 +31,7 @@
       fails,
       history: [],
       current: null,
-      settings: { restSuccess: 180, restFail: 300, sound: true, vibrate: true },
+      settings: { restSuccess: 180, restFail: 300, sound: true, vibrate: true, days: [1, 3, 5] },
     };
   }
 
@@ -111,7 +111,27 @@
     return { state: s, notes };
   }
 
-  const api = { BAR, LIFTS, WORKOUTS, round5, defaultState, warmups, plates, newSession, liftSucceeded, finishSession };
+  // ---- Schedule ----
+  // days: weekday numbers, 0 = Sunday ... 6 = Saturday.
+  const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const PRESETS = { 2: [1, 4], 3: [1, 3, 5] };
+  const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
+  // Upcoming training dates. Today counts if it's a training day and nothing is logged today.
+  function upcoming(days, history, now, n) {
+    const out = [];
+    if (!days || !days.length) return out;
+    const doneToday = history.some((h) => sameDay(new Date(h.date), now));
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (doneToday) d.setDate(d.getDate() + 1);
+    for (let i = 0; out.length < n && i < 60; i++) {
+      if (days.includes(d.getDay())) out.push(new Date(d));
+      d.setDate(d.getDate() + 1);
+    }
+    return out;
+  }
+
+  const api = { DAY_NAMES, PRESETS, upcoming, sameDay, BAR, LIFTS, WORKOUTS, round5, defaultState, warmups, plates, newSession, liftSucceeded, finishSession };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SL = api;
 })(this);
