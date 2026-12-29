@@ -29,7 +29,11 @@ Finish Workout logs it and sets the next weights. The last workout can be undone
 
 ## Yoga
 
-The Yoga tab shows a weekly Yoga With Adriene plan, one video a day. The plan lives in `yoga.json` and a new week is added every Saturday. Done marks, ratings and notes stay on the phone.
+The Yoga tab plans a week of Yoga With Adriene videos. It reads your lifting days: Workout A days get short, easy hips and shoulders, Workout B days get hamstrings and back, and other days get a longer full-body session. Set days, lengths, level and video types in Settings. Single pose, meditation and bedtime videos are off unless you turn them on.
+
+A new week appears on Saturday. Done days are kept. Ratings steer later picks, and anything rated too hard, sore or didn't like it won't come back. Your plan and ratings stay on the phone.
+
+`yoga.json` is the video library. New videos are added on Saturdays.
 
 ## Install on your phone
 
@@ -47,5 +51,5 @@ Everything lives in the browser's local storage. Use **Settings → Export** now
 
 - `index.html` app UI
 - `logic.js` program rules (progression, deloads, warmups, plates)
-- `yoga.json` weekly yoga plan. Run `node check-yoga.js` after editing it. No `VERSION` bump needed.
+- `yoga.json` yoga video library. Run `node check-yoga.js` after editing it. No `VERSION` bump needed.
 - `sw.js` offline cache. Bump `VERSION` after edits.

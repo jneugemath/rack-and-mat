@@ -32,7 +32,11 @@
       history: [],
       current: null,
       settings: { restSuccess: 180, restFail: 300, sound: true, vibrate: true, days: [1, 3, 5] },
-      yoga: { log: {} }, // date -> { done, feel, note }
+      yoga: {
+        log: {},  // date -> { done, feel, note }
+        plan: {}, // date -> { id, title, min, ctx, sig }
+        set: { start: '2027-01-10', days: [0, 1, 2, 3, 4, 5, 6], liftMin: 10, restMin: 15, level: 1, types: [] },
+      },
     };
   }
 
@@ -132,33 +136,123 @@
     return out;
   }
 
+  // Fill in anything missing from saved data (older versions, old backups).
+  function normalize(saved) {
+    const d = defaultState(), st = Object.assign(defaultState(), saved), y = (saved && saved.yoga) || {};
+    st.settings = Object.assign(d.settings, (saved && saved.settings) || {});
+    st.yoga = { log: y.log || {}, plan: y.plan || {}, set: Object.assign(d.yoga.set, y.set || {}) };
+    return st;
+  }
+
   // ---- Yoga ----
-  // plan: contents of yoga.json. Dates are local YYYY-MM-DD strings, so they compare as text.
+  // yoga.json is a tagged video library. The app picks from it here, on the phone, so it can
+  // use the lifting schedule, the yoga settings and past ratings.
+  // Dates are local YYYY-MM-DD strings, so they compare as text.
   const localISO = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const fromISO = (s) => { const p = s.split('-'); return new Date(+p[0], p[1] - 1, +p[2]); };
+  const addDays = (s, n) => { const d = fromISO(s); d.setDate(d.getDate() + n); return localISO(d); };
+  const weekOf = (s) => addDays(s, -fromISO(s).getDay());
+  const dayGap = (a, b) => Math.abs(Math.round((fromISO(a) - fromISO(b)) / 864e5));
+  const SLACK = 2; // "about 10 min" allows up to 12
+  // What each kind of day wants. A: squat, bench, row. B: squat, press, deadlift.
+  const WANTS = { A: ['hips', 'shoulders'], B: ['hamstrings', 'back'], rest: ['full', 'energy'] };
+  const BAD = ['Too hard', 'Sore', "Didn't like it"];
 
-  // Splits the plan into today's session, current/upcoming weeks (soonest first) and past weeks (newest first).
+  // date -> 'A' or 'B' for lifting days from today on.
+  function liftTypes(state, now) {
+    const out = {}, other = state.next === 'A' ? 'B' : 'A';
+    state.history.forEach((h) => { out[localISO(new Date(h.date))] = h.type; });
+    upcoming(state.settings.days, state.history, now, 30).forEach((d, i) => { out[localISO(d)] = i % 2 ? other : state.next; });
+    return out;
+  }
+
+  // Latest rating for each video id.
+  function yogaRatings(y) {
+    const r = {};
+    Object.keys(y.log).sort().forEach((d) => { if (y.plan[d] && y.log[d].feel) r[y.plan[d].id] = y.log[d].feel; });
+    return r;
+  }
+
+  function pickYoga(lib, y, date, ctx, avoid) {
+    const s = y.set, lifting = ctx !== 'rest', target = lifting ? s.liftMin : s.restMin;
+    const cap = lifting ? Math.max(1, s.level - 1) : s.level; // easier on lifting days
+    const rated = yogaRatings(y), yday = y.plan[addDays(date, -1)];
+    let best = null, top = -Infinity;
+    lib.videos.forEach((v) => {
+      if (v.id === avoid || v.min > target + SLACK || v.level > cap) return;
+      if (v.type !== 'flow' && !s.types.includes(v.type)) return;
+      if (BAD.includes(rated[v.id])) return;
+      let n = v.focus.some((f) => WANTS[ctx].includes(f)) ? 4 : 0;
+      n -= Math.abs(target - v.min) * 0.25;
+      for (const d in y.plan) {
+        if (d === date || y.plan[d].id !== v.id) continue;
+        const g = dayGap(d, date);
+        n -= g < 4 ? 20 : g < 8 ? 9 : g < 15 ? 4 : g < 29 ? 1.5 : 0;
+      }
+      if (!lifting) n += (v.level - 1) * 0.7;
+      if (rated[v.id] === 'Good') n += 1.5;
+      if (rated[v.id] === 'Too easy') n -= 2;
+      if (dayGap(v.added, date) < 15) n += 1;
+      if (yday) { const w = lib.videos.find((x) => x.id === yday.id); if (w && w.focus[0] === v.focus[0]) n -= 1; }
+      let h = 0; for (const c of v.id + date) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+      n += (h % 100) / 50;
+      if (n > top) { top = n; best = v; }
+    });
+    return best;
+  }
+  const entry = (v, ctx, sig) => ({ id: v.id, title: v.title, min: v.min, ctx, sig });
+
+  // Fills this week (and next week, once it is Saturday). Done days never change. Other days from
+  // today on are re-picked only when their settings, lifting day or ratings change.
+  function fillYoga(state, lib, now) {
+    const y = state.yoga, s = y.set, today = localISO(now), rated = yogaRatings(y), lifts = liftTypes(state, now);
+    const from = today > s.start ? today : s.start;
+    const end = addDays(weekOf(from), now.getDay() === 6 && from === today ? 13 : 6);
+    const before = JSON.stringify(y.plan), locked = (d) => y.log[d] && (y.log[d].done || y.log[d].feel);
+    Object.keys(y.plan).forEach((d) => { if (d >= today && (d < from || d > end) && !locked(d)) delete y.plan[d]; });
+    for (let d = from; d <= end; d = addDays(d, 1)) {
+      const e = y.plan[d];
+      if (e && locked(d)) continue;
+      if (!s.days.includes(fromISO(d).getDay())) { delete y.plan[d]; continue; }
+      const ctx = lifts[d] || 'rest';
+      const sig = [ctx, ctx === 'rest' ? s.restMin : s.liftMin, s.level, s.types.slice().sort().join('+')].join('|');
+      if (e && e.sig === sig && !BAD.includes(rated[e.id])) continue;
+      const v = pickYoga(lib, y, d, ctx);
+      if (v) y.plan[d] = entry(v, ctx, sig); else delete y.plan[d];
+    }
+    return JSON.stringify(y.plan) !== before;
+  }
+  function swapYoga(state, lib, date) {
+    const y = state.yoga, e = y.plan[date], v = pickYoga(lib, y, date, e.ctx, e.id);
+    if (v) y.plan[date] = entry(v, e.ctx, e.sig);
+    return !!v;
+  }
+
+  // n yoga days, spread out, using non-lifting days first.
+  function spreadDays(n, liftDays) {
+    const out = [];
+    while (out.length < n) {
+      let best = -1, top = -1;
+      [2, 4, 0, 6, 1, 3, 5].forEach((d) => {
+        if (out.includes(d)) return;
+        const gap = out.length ? Math.min(...out.map((o) => Math.min((d - o + 7) % 7, (o - d + 7) % 7))) : 0;
+        const score = (liftDays.includes(d) ? 0 : 10) + gap;
+        if (score > top) { top = score; best = d; }
+      });
+      out.push(best);
+    }
+    return out.sort((a, b) => a - b);
+  }
+
+  // Weeks of the plan, split into current/upcoming and past (newest first).
   function yogaWeeks(plan, now) {
-    const t = localISO(now);
-    const weeks = plan.weeks.filter((w) => w.days.length).sort((a, b) => (a.start < b.start ? -1 : 1));
-    const isPast = (w) => w.days[w.days.length - 1].date < t;
-    let today = null;
-    weeks.forEach((w) => w.days.forEach((d) => { if (d.date === t) today = d; }));
-    return { today, now: weeks.filter((w) => !isPast(w)), past: weeks.filter(isPast).reverse() };
+    const by = {}, wk = weekOf(localISO(now));
+    Object.keys(plan).sort().forEach((d) => { (by[weekOf(d)] = by[weekOf(d)] || []).push(Object.assign({ date: d }, plan[d])); });
+    const all = Object.keys(by).sort().map((k) => ({ start: k, days: by[k] }));
+    return { now: all.filter((w) => w.start >= wk), past: all.filter((w) => w.start < wk).reverse() };
   }
 
-  // Plain-text log of the last 14 days, to paste into a chat.
-  function yogaReport(plan, log, now) {
-    const t = localISO(now), from = localISO(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 13));
-    const lines = [];
-    plan.weeks.forEach((w) => w.days.forEach((d) => {
-      if (d.date < from || (d.date > t && !log[d.date])) return;
-      const l = log[d.date] || {};
-      lines.push([d.date, d.title, l.done ? 'done' : 'not done', l.feel, l.note].filter(Boolean).join(' | '));
-    }));
-    return 'My yoga log:\n' + lines.sort().join('\n');
-  }
-
-  const api = { localISO, yogaWeeks, yogaReport, DAY_NAMES, PRESETS, upcoming, sameDay, BAR, LIFTS, WORKOUTS, round5, defaultState, warmups, plates, newSession, liftSucceeded, finishSession };
+  const api = { normalize, localISO, fillYoga, swapYoga, spreadDays, yogaWeeks, DAY_NAMES, PRESETS, upcoming, sameDay, BAR, LIFTS, WORKOUTS, round5, defaultState, warmups, plates, newSession, liftSucceeded, finishSession };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SL = api;
 })(this);
