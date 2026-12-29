@@ -1,48 +1,38 @@
 # 3x5 Tracker
 
-A small StrongLifts-style lifting tracker that runs in your phone's browser. No account, no server. Data stays on the phone.
+A small lifting, cardio and yoga tracker that runs in your phone's browser. No account, no server. Data stays on the phone.
 
-## The program
+## Programs
 
-| Workout A | Workout B |
-|---|---|
-| Squat 3×5 | Squat 3×5 |
-| Bench Press 3×5 | Overhead Press 3×5 |
-| Pendlay Row 3×5 | Deadlift 1×5 |
+Pick one in Settings and change anything: 3×5, StrongLifts 5×5, Starting Strength, Upper / Lower or Push / Pull / Legs. Or build your own with any days and exercises.
 
-Workouts alternate A, B, A, B.
+- **Progression:** hit every rep and the weight goes up by that exercise's increase. Miss and you repeat it. After 3 misses in a row it drops 10%. Both numbers can be changed.
+- **Schedule:** choose training days and a start date. The app goes through the program's days in order.
+- **Switching:** an exercise keeps its weight across programs, matched by name.
+- **Skip a lift:** the weight stays put and it doesn't count as a miss.
+- **Back from a break:** after 14 days off, the app offers lighter weights.
 
-- **Schedule:** pick 2×/week (Mon/Thu) or 3×/week (Mon/Wed/Fri) in Settings, or tap any days you like. The Workout tab shows when the next session is and the next few dates. Set a start date to hold off both lifting and yoga until then. A missed day just pushes the next workout back.
+## Equipment
 
-- **Starting weights:** 45 lb for squat, bench and overhead press. 65 lb for rows and deadlift.
-- **Progression:** hit every rep and the lift goes up next time. +5 lb, deadlift +10 lb.
-- **Misses:** miss a rep and you repeat that weight next time. Miss the same weight 3 times in a row and it drops 10% (StrongLifts deload rule).
-- **Warmups:** 40%, 60%, 80% of the work weight, rounded to 5 lb, never below the 45 lb bar. Duplicates are hidden.
-- **Rest timer:** starts on its own when you tap a work set. 3:00 after a good set, 5:00 after a missed one. Both are adjustable in Settings.
-- **Bodyweight:** log it any day on the Progress tab, or at the top of a workout. One chart, with a 7-day average.
+Set pounds or kilos, bar weight, plates and dumbbells. Plate math and warmups use what you have, and the app says when a weight can't be loaded.
 
-## Using it
+## Tabs
 
-Tap a set circle to log 5 reps. Tap again to lower it to 4, 3, 2, 1, 0, then back to empty. Use − / + on a lift to change today's weight. Plates per side show under the weight.
+Rename, reorder, hide or change the icon of any tab. Add more workouts tabs (your own routines) and cardio tabs (time, distance and pace).
 
-Finish Workout logs it and sets the next weights. The last workout can be undone from History.
+## Ask AI
 
-## Custom workouts
-
-The Custom tab holds your own routines, one-off workouts and activities. They show in History and never change the A/B program or its weights. A routine remembers the last weights you used.
+The app writes a request from your goal, time, equipment and working weights. It opens in Claude or can be copied to any AI. Paste the answer back to review it as a workout or program. The app itself sends nothing and needs no key.
 
 ## Extras
 
-- **3×5 or 5×5:** switch in Settings. Deadlift stays 1×5.
-- **Tabs:** turn any tab off in Settings. Its data is kept.
-- **Daily reminder:** Settings adds a repeating event to your phone's calendar at the time you pick.
-- **Skip a lift:** tap Skip during a workout. The weight stays put and it doesn't count as a miss.
-- **Back from a break:** after 14 days off, the app offers to drop your weights 10% or 20%.
+- **Bodyweight:** log it on the Progress tab or in a workout.
+- **Daily reminder:** adds a repeating event to your phone's calendar.
 - **Backup reminder:** every 30 days once you have data.
 
 ## Yoga
 
-The Yoga tab plans a week of Yoga With Adriene videos. It reads your lifting days: Workout A days get short, easy hips and shoulders, Workout B days get hamstrings and back, and other days get a longer full-body session. Set days, lengths, level and video types in Settings. Single pose, meditation and bedtime videos are off unless you turn them on.
+The Yoga tab plans a week of Yoga With Adriene videos. It reads your program: lifting days get something short and easy aimed at what you lifted, and other days get a longer full-body session. Set days, lengths, level and video types in Settings. Single pose, meditation and bedtime videos are off unless you turn them on.
 
 A new week appears on Saturday. Done days are kept. Ratings steer later picks, and anything rated too hard, sore or didn't like it won't come back. Your plan and ratings stay on the phone.
 

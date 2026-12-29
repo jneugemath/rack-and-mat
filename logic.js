@@ -1,125 +1,323 @@
 // Pure program logic. Loaded by index.html and testable in Node.
 (function (root) {
-  const BAR = 45;
-
-  const LIFTS = {
-    squat:    { name: 'Squat',          sets: 3, reps: 5, inc: 5,  start: 45 },
-    bench:    { name: 'Bench Press',    sets: 3, reps: 5, inc: 5,  start: 45 },
-    row:      { name: 'Pendlay Row',    sets: 3, reps: 5, inc: 5,  start: 65 },
-    ohp:      { name: 'Overhead Press', sets: 3, reps: 5, inc: 5,  start: 45 },
-    deadlift: { name: 'Deadlift',       sets: 1, reps: 5, inc: 10, start: 65 },
+  // ---- Lifts and programs ----
+  // kind: barbell (plate math, never below the bar), dumbbell (weight of each), other (machine, cable, bodyweight).
+  // areas: what the yoga picker loosens up afterwards.
+  const L = (name, kind, start, inc, areas) => ({ name, kind, start, inc, areas });
+  const BUILTIN = {
+    squat:    L('Squat', 'barbell', 45, 5, ['hips']),
+    bench:    L('Bench Press', 'barbell', 45, 5, ['shoulders']),
+    row:      L('Pendlay Row', 'barbell', 65, 5, ['shoulders', 'back']),
+    ohp:      L('Overhead Press', 'barbell', 45, 5, ['shoulders']),
+    deadlift: L('Deadlift', 'barbell', 65, 10, ['hamstrings', 'back']),
+    rdl:      L('Romanian Deadlift', 'barbell', 65, 5, ['hamstrings', 'back']),
+    dbincline: L('Incline Dumbbell Press', 'dumbbell', 20, 5, ['shoulders']),
+    dbcurl:   L('Dumbbell Curl', 'dumbbell', 15, 5, ['shoulders']),
+    lateral:  L('Lateral Raise', 'dumbbell', 10, 0, ['shoulders']),
+    lunge:    L('Dumbbell Lunge', 'dumbbell', 15, 5, ['hips']),
+    pullup:   L('Pull-up', 'other', 0, 0, ['shoulders', 'back']),
   };
-
-  const WORKOUTS = {
-    A: ['squat', 'bench', 'row'],
-    B: ['squat', 'ohp', 'deadlift'],
+  const day = (name, ...ex) => ({ name, ex: ex.map(([id, sets, reps]) => ({ id, sets, reps })) });
+  const prog = (name, about, ...days) => ({ name, about, days, misses: 3, drop: 10 });
+  const TEMPLATES = {
+    t3x5: prog('3×5', 'StrongLifts with 3 sets. Shorter workouts.',
+      day('A', ['squat', 3, 5], ['bench', 3, 5], ['row', 3, 5]), day('B', ['squat', 3, 5], ['ohp', 3, 5], ['deadlift', 1, 5])),
+    t5x5: prog('StrongLifts 5×5', 'The classic, 5 sets. Deadlift is 1×5.',
+      day('A', ['squat', 5, 5], ['bench', 5, 5], ['row', 5, 5]), day('B', ['squat', 5, 5], ['ohp', 5, 5], ['deadlift', 1, 5])),
+    ss: prog('Starting Strength', 'First phase. Squat and deadlift every time, press and bench alternate.',
+      day('A', ['squat', 3, 5], ['ohp', 3, 5], ['deadlift', 1, 5]), day('B', ['squat', 3, 5], ['bench', 3, 5], ['deadlift', 1, 5])),
+    ul: prog('Upper / Lower', 'Two days. Barbell and dumbbells.',
+      day('Upper', ['bench', 3, 5], ['row', 3, 5], ['ohp', 3, 8], ['dbcurl', 3, 10]), day('Lower', ['squat', 3, 5], ['rdl', 3, 8], ['lunge', 3, 10])),
+    ppl: prog('Push / Pull / Legs', 'Three days. Barbell, dumbbells and a pull-up bar.',
+      day('Push', ['bench', 3, 5], ['ohp', 3, 8], ['dbincline', 3, 10], ['lateral', 3, 12]), day('Pull', ['deadlift', 1, 5], ['row', 3, 8], ['pullup', 3, 5], ['dbcurl', 3, 10]), day('Legs', ['squat', 3, 5], ['rdl', 3, 8], ['lunge', 3, 10])),
   };
-
+  const clone = (x) => JSON.parse(JSON.stringify(x));
   const WARMUP_PCTS = [0.4, 0.6, 0.8];
-  const FAILS_BEFORE_DELOAD = 3;
-  const DELOAD_PCT = 0.9;
 
-  const round5 = (w) => Math.round(w / 5) * 5;
+  // ---- Equipment ---- plates: size -> pairs you have, null = plenty, 0 = none.
+  const EQUIP = {
+    lb: { bar: 45, plates: { 45: null, 35: null, 25: null, 10: null, 5: null, 2.5: null }, db: { min: 5, max: 50, step: 5 } },
+    kg: { bar: 20, plates: { 25: null, 20: null, 15: null, 10: null, 5: null, 2.5: null, 1.25: null }, db: { min: 2.5, max: 25, step: 2.5 } },
+  };
+  const ITEMS = ['Barbell', 'Rack', 'Bench', 'Dumbbells', 'Kettlebells', 'Pull-up bar', 'Cables', 'Machines', 'Bands'];
+  const newEquip = (unit) => Object.assign(clone(EQUIP[unit]), { items: ['Barbell', 'Rack', 'Bench'], other: '' });
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const plateSizes = (eq) => Object.keys(eq.plates).map(Number).filter((p) => eq.plates[p] !== 0).sort((x, y) => y - x);
+  const barStep = (eq) => { const p = plateSizes(eq); return p.length ? 2 * p[p.length - 1] : 5; };
+
+  // Plates for one side, or null if this weight can't be made with the plates you have.
+  function plates(total, eq) {
+    const sizes = plateSizes(eq), dead = new Set();
+    const go = (left, i) => {
+      if (left < 0.01) return [];
+      if (i >= sizes.length || dead.has(left + '|' + i)) return null;
+      const p = sizes[i], cap = eq.plates[p] === null ? Infinity : eq.plates[p];
+      for (let n = Math.min(cap, Math.floor((left + 0.001) / p)); n >= 0; n--) {
+        const rest = go(r2(left - n * p), i + 1);
+        if (rest) return Array(n).fill(p).concat(rest);
+      }
+      dead.add(left + '|' + i);
+      return null;
+    };
+    const side = r2((total - eq.bar) / 2);
+    return side < 0 || !sideSums(side, eq).has(side) ? null : go(side, 0);
+  }
+  // Every amount one side can hold, up to a limit.
+  function sideSums(limit, eq) {
+    let sums = new Set([0]);
+    for (const p of plateSizes(eq)) {
+      const cap = eq.plates[p] === null ? Infinity : eq.plates[p], next = new Set(sums);
+      sums.forEach((x) => { for (let n = 1; n <= cap && x + n * p <= limit + 0.001; n++) { const t = r2(x + n * p); if (next.has(t) && cap === Infinity) break; next.add(t); } });
+      sums = next;
+    }
+    return sums;
+  }
+  // Heaviest weight you can load that isn't over this one.
+  const closest = (total, eq) => (total <= eq.bar ? eq.bar : r2(eq.bar + 2 * Math.max(...sideSums((total - eq.bar) / 2, eq))));
+
+  const stepFor = (state, kind) => (kind === 'barbell' ? barStep(state.settings.eq) : kind === 'dumbbell' ? state.settings.eq.db.step || 5 : state.settings.unit === 'kg' ? 2.5 : 5);
+  const floorFor = (state, kind) => (kind === 'barbell' ? state.settings.eq.bar : 0);
+  function roundFor(state, kind, w) {
+    const st = stepFor(state, kind);
+    return Math.max(floorFor(state, kind), r2(Math.round(w / st) * st));
+  }
 
   function defaultState() {
     const weights = {}, fails = {};
-    for (const id in LIFTS) { weights[id] = LIFTS[id].start; fails[id] = 0; }
+    for (const id in BUILTIN) { weights[id] = BUILTIN[id].start; fails[id] = 0; }
     return {
-      version: 1,
-      next: 'A',
+      version: 2,
+      program: clone(TEMPLATES.t3x5),
+      lifts: clone(BUILTIN),
+      next: 0, // index into program.days
       weights,
       fails,
       history: [],
       current: null,
-      settings: { restSuccess: 180, restFail: 300, sound: true, vibrate: true, days: [1, 3, 5], sets: 3, hide: [], remindAt: '09:00', start: '2027-01-10' }, // start: first day for lifting and yoga
+      settings: { unit: 'lb', eq: newEquip('lb'), restSuccess: 180, restFail: 300, sound: true, vibrate: true, days: [1, 3, 5], remindAt: '09:00', start: '2027-01-10' }, // start: first day for lifting and yoga
       custom: { routines: [], log: [], current: null }, // workouts outside the program
-      bw: {}, // date -> bodyweight in lb
+      tabs: defaultTabs(),
+      bw: {}, // date -> bodyweight
       yoga: {
         log: {},  // date -> { done, feel, note }
-        plan: {}, // date -> { id, title, min, ctx, sig }
+        plan: {}, // date -> { id, title, min, ctx, wants, sig }
         set: { days: [0, 1, 2, 3, 4, 5, 6], liftMin: 10, restMin: 15, level: 1, types: [] },
       },
     };
   }
 
-  // Warmup sets: 40/60/80% of work weight, rounded to 5, never below the bar.
-  // Drops duplicates and anything not lighter than the work weight.
-  function warmups(work) {
+  // Fill in anything missing from saved data (older versions, old backups).
+  function normalize(saved) {
+    saved = saved || {};
+    const d = defaultState(), st = Object.assign(defaultState(), saved), y = saved.yoga || {}, ss = saved.settings || {};
+    st.settings = Object.assign(d.settings, y.set && y.set.start ? { start: y.set.start } : {}, ss);
+    const eq = newEquip(st.settings.unit);
+    st.settings.eq = Object.assign(eq, ss.eq || {});
+    st.custom = Object.assign(d.custom, saved.custom || {});
+    st.yoga = { log: y.log || {}, plan: y.plan || {}, set: Object.assign(d.yoga.set, y.set || {}) };
+    delete st.yoga.set.start; // moved to settings
+    if (!saved.bw) { // older versions only kept bodyweight inside workouts
+      st.bw = {};
+      st.history.forEach((h) => { if (h.bodyweight) st.bw[localISO(new Date(h.date))] = h.bodyweight; });
+    }
+    if (!saved.program) st.program = clone(ss.sets === 5 ? TEMPLATES.t5x5 : TEMPLATES.t3x5); // version 1 had one program
+    delete st.settings.sets;
+    if (!saved.tabs) (ss.hide || []).forEach((id) => { const t = findTab(st, id); if (t) t.on = false; });
+    defaultTabs().forEach((t) => { if (!findTab(st, t.id)) st.tabs.push(t); });
+    delete st.settings.hide;
+    st.version = 2;
+    st.lifts = Object.assign(d.lifts, saved.lifts || {});
+    st.weights = Object.assign(d.weights, saved.weights || {});
+    st.fails = Object.assign(d.fails, saved.fails || {});
+    st.next = dayIndex(st, st.next);
+    if (st.current) {
+      if (st.current.day === undefined) st.current.day = dayIndex(st, st.current.type);
+      st.current.lifts.forEach((l) => { l.name = l.name || liftName(st, l.id); l.reps = l.reps || 5; });
+    }
+    return st;
+  }
+  // Version 1 stored 'A' or 'B'.
+  function dayIndex(state, n) {
+    const i = typeof n === 'number' ? n : Math.max(0, state.program.days.findIndex((x) => x.name === n));
+    return i < state.program.days.length ? i : 0;
+  }
+  const liftName = (state, id) => (state.lifts[id] ? state.lifts[id].name : id);
+  const dayLabel = (name) => (name.length <= 2 ? 'Workout ' + name : name);
+  const nextDay = (state, ahead) => state.program.days[(state.next + (ahead || 0)) % state.program.days.length];
+  const programLifts = (state) => [...new Set(state.program.days.flatMap((x) => x.ex.map((e) => e.id)))];
+
+  // Warmup sets: 40/60/80% of the work weight, rounded to what the bar can hold. Barbell lifts only.
+  function warmups(state, id, work) {
+    if (!state.lifts[id] || state.lifts[id].kind !== 'barbell') return [];
     const out = [];
     for (const p of WARMUP_PCTS) {
-      const w = Math.max(BAR, round5(work * p));
-      if (w >= work) continue;
-      if (out.length && out[out.length - 1].weight === w) continue;
+      const w = roundFor(state, 'barbell', work * p);
+      if (w >= work || (out.length && out[out.length - 1].weight === w)) continue;
       out.push({ pct: p, weight: w });
     }
     return out;
   }
 
-  // Plates per side for a given total, using standard plates.
-  function plates(total) {
-    let side = (total - BAR) / 2;
-    if (side <= 0) return [];
-    const avail = [45, 35, 25, 10, 5, 2.5];
-    const out = [];
-    for (const p of avail) {
-      while (side >= p - 1e-9) { out.push(p); side -= p; }
-    }
-    return out;
-  }
-
-  // 3x5 or 5x5, from settings. Deadlift is always one set.
-  const setsFor = (state, id) => (id === 'deadlift' ? 1 : state.settings.sets === 5 ? 5 : 3);
-
   function newSession(state, dateISO) {
-    const type = state.next;
+    const d = nextDay(state);
     return {
-      date: dateISO,
-      type,
-      bodyweight: null,
-      lifts: WORKOUTS[type].map((id) => ({
-        id,
-        weight: state.weights[id],
-        sets: Array(setsFor(state, id)).fill(null), // null = not done, else reps done
-        warm: warmups(state.weights[id]).map(() => false),
+      date: dateISO, type: d.name, day: state.next, bodyweight: null,
+      lifts: d.ex.map((e) => ({
+        id: e.id, name: liftName(state, e.id), reps: e.reps, weight: state.weights[e.id],
+        sets: Array(e.sets).fill(null), // null = not done, else reps done
+        warm: warmups(state, e.id, state.weights[e.id]).map(() => false),
       })),
     };
   }
 
-  function liftSucceeded(lift) {
-    const target = LIFTS[lift.id].reps;
-    return lift.sets.every((r) => r !== null && r >= target);
+  const liftSucceeded = (lift) => lift.sets.every((r) => r !== null && r >= (lift.reps || 5));
+
+  // Apply a finished session to state: progression, drops, rotation, history.
+  // Returns a new state and a list of changes.
+  function finishSession(state, session) {
+    const s = clone(state), notes = [], { misses, drop } = s.program;
+    for (const lift of session.lifts) {
+      const id = lift.id, def = s.lifts[id], done = lift.weight, note = { id, name: lift.name, from: done };
+      if (lift.skipped) { notes.push(Object.assign(note, { kind: 'skip', to: s.weights[id] })); continue; }
+      if (liftSucceeded(lift)) {
+        s.weights[id] = r2(done + def.inc);
+        s.fails[id] = 0;
+        notes.push(Object.assign(note, { kind: def.inc ? 'up' : 'same', to: s.weights[id] }));
+        continue;
+      }
+      s.weights[id] = done;
+      s.fails[id] = (s.fails[id] || 0) + 1;
+      if (s.fails[id] >= misses) {
+        s.fails[id] = 0;
+        if (drop) s.weights[id] = Math.min(done, roundFor(s, def.kind, done * (1 - drop / 100)));
+        notes.push(Object.assign(note, { kind: 'deload', to: s.weights[id] }));
+      } else notes.push(Object.assign(note, { kind: 'repeat', to: done, fails: s.fails[id] }));
+    }
+    s.history.push(session);
+    s.next = ((session.day === undefined ? s.next : session.day) + 1) % s.program.days.length;
+    s.current = null;
+    return { state: s, notes };
   }
 
-  // Apply a finished session to state: progression, deloads, rotation, history.
-  // Returns a new state and a list of human-readable changes.
-  function finishSession(state, session) {
-    const s = JSON.parse(JSON.stringify(state));
-    const notes = [];
-    for (const lift of session.lifts) {
-      const def = LIFTS[lift.id];
-      const done = lift.weight;
-      if (lift.skipped) { notes.push({ id: lift.id, kind: 'skip', from: done, to: s.weights[lift.id] }); continue; }
-      if (liftSucceeded(lift)) {
-        s.weights[lift.id] = done + def.inc;
-        s.fails[lift.id] = 0;
-        notes.push({ id: lift.id, kind: 'up', from: done, to: done + def.inc });
-      } else {
-        s.fails[lift.id] = (s.fails[lift.id] || 0) + 1;
-        if (s.fails[lift.id] >= FAILS_BEFORE_DELOAD) {
-          const to = Math.max(BAR, round5(done * DELOAD_PCT));
-          s.weights[lift.id] = to;
-          s.fails[lift.id] = 0;
-          notes.push({ id: lift.id, kind: 'deload', from: done, to });
-        } else {
-          s.weights[lift.id] = done;
-          notes.push({ id: lift.id, kind: 'repeat', from: done, to: done, fails: s.fails[lift.id] });
+  // ---- Changing the program ----
+  const same = (x, y) => x.trim().toLowerCase() === y.trim().toLowerCase();
+  const findLift = (state, name) => Object.keys(state.lifts).find((id) => same(state.lifts[id].name, name));
+  function guessAreas(name) {
+    const n = name.toLowerCase(), leg = /leg (press|curl|ext)|calf/.test(n), out = [];
+    if (/squat|lunge|step.?up|hip|glute|split/.test(n) || leg) out.push('hips');
+    if (/dead|hamstring|rdl|leg curl|swing|good.?morning/.test(n)) out.push('hamstrings', 'back');
+    if (!leg && /press|bench|push|dip|raise|fly|shoulder|tricep|curl/.test(n)) out.push('shoulders');
+    if (/row|pull|chin|lat |shrug|back/.test(n)) out.push('shoulders', 'back');
+    return [...new Set(out)];
+  }
+  // Editable copy: each exercise carries its lift's weight, increase and kind.
+  function programDraft(state, program) {
+    const p = clone(program);
+    p.days.forEach((d) => d.ex.forEach((e) => {
+      const l = state.lifts[e.id];
+      Object.assign(e, { name: l.name, kind: l.kind, inc: l.inc, weight: state.weights[e.id] });
+    }));
+    return p;
+  }
+  function checkDraft(p) {
+    if (!p.name.trim()) return 'Give the program a name.';
+    if (!p.days.length) return 'Add at least one day.';
+    for (const d of p.days) {
+      if (!d.name.trim()) return 'Every day needs a name.';
+      if (!d.ex.length) return `Add an exercise to ${dayLabel(d.name)}, or remove that day.`;
+      if (d.ex.some((e) => !e.name.trim())) return `An exercise in ${dayLabel(d.name)} needs a name.`;
+      if (new Set(d.ex.map((e) => e.name.trim().toLowerCase())).size < d.ex.length) return `${dayLabel(d.name)} has the same exercise twice.`;
+    }
+    return '';
+  }
+  // Saves a draft. A lift is matched by name, so it keeps its weight across programs.
+  function setProgram(state, p, now) {
+    let n = 0;
+    state.program = {
+      name: p.name.trim(), misses: p.misses, drop: p.drop,
+      days: p.days.map((d) => ({ name: d.name.trim(), ex: d.ex.map((e) => {
+        let id = findLift(state, e.name);
+        if (!id) { id = 'x' + now.getTime() + '_' + n++; state.lifts[id] = { name: e.name.trim(), start: e.weight, areas: guessAreas(e.name) }; }
+        Object.assign(state.lifts[id], { kind: e.kind, inc: e.inc });
+        const w = Math.max(floorFor(state, e.kind), e.weight);
+        if (state.weights[id] !== w) state.fails[id] = 0;
+        state.weights[id] = w; state.fails[id] = state.fails[id] || 0;
+        return { id, sets: e.sets, reps: e.reps };
+      }) })),
+    };
+    state.next = 0;
+    delete state._undo; // it belongs to the old program
+  }
+
+  // Switch between lb and kg, converting everything already logged.
+  function setUnit(state, unit) {
+    const s = state.settings;
+    if (s.unit === unit) return;
+    const f = unit === 'kg' ? 1 / 2.20462 : 2.20462, r1 = (w) => Math.round(w * f * 10) / 10, small = unit === 'kg' ? 1.25 : 2.5;
+    const inc = (w) => (w ? Math.max(small, Math.round(w * f / small) * small) : 0);
+    s.unit = unit;
+    s.eq = Object.assign(newEquip(unit), { items: s.eq.items, other: s.eq.other });
+    for (const id in state.lifts) {
+      const l = state.lifts[id];
+      l.inc = inc(l.inc); l.start = roundFor(state, l.kind, l.start * f);
+      if (state.weights[id]) state.weights[id] = roundFor(state, l.kind, state.weights[id] * f);
+    }
+    state.history.forEach((h) => { if (h.bodyweight) h.bodyweight = r1(h.bodyweight); h.lifts.forEach((l) => { l.weight = r1(l.weight); }); });
+    for (const d in state.bw) state.bw[d] = r1(state.bw[d]);
+    state.custom.routines.forEach((r) => r.ex.forEach((e) => { e.weight = inc(e.weight); }));
+    state.custom.log.forEach((c) => (c.ex || []).forEach((e) => { e.weight = r1(e.weight); }));
+    delete state._undo;
+  }
+
+  // ---- Workouts from an AI ---- the app writes the request; the answer is pasted back and checked here.
+  function aiPrompt(state, o) {
+    const s = state.settings, u = s.unit, eq = s.eq, has = (x) => eq.items.includes(x), gear = eq.items.filter((x) => x !== 'Barbell' && x !== 'Dumbbells');
+    if (has('Barbell')) gear.unshift(`barbell (${eq.bar} ${u}) with plates: ${plateSizes(eq).map((p) => p + (eq.plates[p] === null ? '' : ` (${eq.plates[p]} pair${eq.plates[p] === 1 ? '' : 's'})`)).join(', ')} ${u}`);
+    if (has('Dumbbells')) gear.push(`dumbbells from ${eq.db.min} to ${eq.db.max} ${u} in steps of ${eq.db.step}`);
+    if (eq.other.trim()) gear.push(eq.other.trim());
+    const known = programLifts(state).map((id) => `${liftName(state, id)} ${state.weights[id]} ${u}`).join(', ');
+    const ex = `{"name": "Goblet Squat", "sets": 3, "reps": 10, "weight": 25, "type": "dumbbell"${o.program ? ', "add": 5' : ''}}`;
+    return [
+      o.program ? `Design a strength program I can repeat. I train ${s.days.length} days a week, rotating through the program's days in order.` : 'Design one workout for me.',
+      `Goal: ${o.goal.trim() || 'general strength and fitness'}.`,
+      `Time: about ${o.minutes} minutes${o.program ? ' per workout' : ''}, rest between sets included.`,
+      `Equipment: ${gear.join('; ') || 'none, bodyweight only'}. Use only this.`,
+      `My current working weights: ${known}.`,
+      o.avoid.trim() ? `Avoid or work around: ${o.avoid.trim()}.` : '',
+      'If something important is unclear, make a sensible, conservative choice instead of asking.',
+      '',
+      `Reply with a sentence or two on why, then one JSON code block in exactly this shape. Weights are numbers in ${u}, 0 for bodyweight. Dumbbell weight is for each one. "type" is "barbell", "dumbbell" or "other". "reps" is one number, not a range.${o.program ? ' "add" is how much weight to add after a successful workout, 0 for none.' : ''}`,
+      o.program ? `{"name": "Program name", "days": [{"name": "A", "exercises": [${ex}]}]}` : `{"name": "Workout name", "exercises": [${ex}]}`,
+    ].filter((x, i, all) => x || all[i - 1]).join('\n');
+  }
+  // Reads the pasted answer. Returns { routine } or { program } as a draft to review, or { error }.
+  function readAI(state, text) {
+    let j = null;
+    const t = String(text).slice(0, 60000).replace(/[\u201c\u201d]/g, '"');
+    for (let i = t.indexOf('{'), tries = 0; i >= 0 && !j && tries < 200; i = t.indexOf('{', i + 1), tries++) {
+      let depth = 0, str = false; // find the matching }
+      for (let k = i; k < t.length; k++) {
+        const c = t[k];
+        if (str) { if (c === '\\') k++; else if (c === '"') str = false; continue; }
+        if (c === '"') str = true; else if (c === '{') depth++; else if (c === '}' && --depth === 0) {
+          try { const x = JSON.parse(t.slice(i, k + 1)); if (x.days || x.exercises) j = x; } catch (e) {}
+          break;
         }
       }
     }
-    s.history.push(session);
-    s.next = session.type === 'A' ? 'B' : 'A';
-    s.current = null;
-    return { state: s, notes };
+    if (!j) return { error: "I couldn't find a workout in that. Copy the whole answer, including the part with { }." };
+    const n = (v, lo, hi, d) => { const x = parseFloat(v); return isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d; };
+    const str = (v, d) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : d);
+    const read = (list) => (Array.isArray(list) ? list : []).slice(0, 20).filter((e) => e && str(e.name, '')).map((e) => ({
+      name: str(e.name, ''), sets: Math.round(n(e.sets, 1, 20, 3)), reps: Math.round(n(e.reps, 1, 999, 10)), weight: n(e.weight, 0, 2000, 0),
+      kind: ['barbell', 'dumbbell'].includes(e.type) ? e.type : 'other', inc: n(e.add, 0, 100, 0),
+    }));
+    if (j.days) {
+      const days = (Array.isArray(j.days) ? j.days : []).slice(0, 7).map((d, i) => ({ name: str(d && d.name, 'Day ' + (i + 1)), ex: read(d && d.exercises) })).filter((d) => d.ex.length);
+      return days.length ? { program: { name: str(j.name, 'AI program'), days, misses: 3, drop: 10 } } : { error: 'That program has no exercises in it.' };
+    }
+    const ex = read(j.exercises).map((e) => ({ name: e.name, sets: e.sets, reps: e.reps, weight: e.weight }));
+    return ex.length ? { routine: { name: str(j.name, 'AI workout'), ex } } : { error: 'That workout has no exercises in it.' };
   }
 
   // ---- Schedule ----
@@ -143,20 +341,6 @@
     return out;
   }
 
-  // Fill in anything missing from saved data (older versions, old backups).
-  function normalize(saved) {
-    const d = defaultState(), st = Object.assign(defaultState(), saved), y = (saved && saved.yoga) || {};
-    st.settings = Object.assign(d.settings, y.set && y.set.start ? { start: y.set.start } : {}, (saved && saved.settings) || {});
-    st.custom = Object.assign(d.custom, (saved && saved.custom) || {});
-    st.yoga = { log: y.log || {}, plan: y.plan || {}, set: Object.assign(d.yoga.set, y.set || {}) };
-    delete st.yoga.set.start; // moved to settings
-    if (!saved || !saved.bw) { // older versions only kept bodyweight inside workouts
-      st.bw = {};
-      st.history.forEach((h) => { if (h.bodyweight) st.bw[localISO(new Date(h.date))] = h.bodyweight; });
-    }
-    return st;
-  }
-
   // ---- Yoga ----
   // yoga.json is a tagged video library. The app picks from it here, on the phone, so it can
   // use the lifting schedule, the yoga settings and past ratings.
@@ -167,21 +351,56 @@
   const weekOf = (s) => addDays(s, -fromISO(s).getDay());
   const dayGap = (a, b) => Math.abs(Math.round((fromISO(a) - fromISO(b)) / 864e5));
   const SLACK = 2; // "about 10 min" allows up to 12
-  // What each kind of day wants. A: squat, bench, row. B: squat, press, deadlift.
-  const WANTS = { A: ['hips', 'shoulders'], B: ['hamstrings', 'back'], rest: ['full', 'energy'], custom: ['hips', 'shoulders', 'back', 'hamstrings'] };
+  const REST = { ctx: 'rest', wants: ['full', 'energy'], key: [] };
+  const CUSTOM = { ctx: 'custom', wants: ['hips', 'shoulders', 'back', 'hamstrings'], key: [] };
   const BAD = ['Too hard', 'Sore', "Didn't like it"];
 
-  // Tabs can be turned off in settings. One with a workout in progress stays until it is finished.
-  const TABS = { today: 'Workout', custom: 'Custom', yoga: 'Yoga', history: 'History', progress: 'Progress' };
-  const tabOn = (state, t) => !(t in TABS) || !state.settings.hide.includes(t) || (t === 'today' && !!state.current) || (t === 'custom' && !!state.custom.current);
+  // ---- Tabs ---- kind: program, workouts, cardio, yoga, history or progress. People can add workouts and cardio tabs.
+  const T = (id, name, icon, kind) => ({ id, name, icon, kind, on: true });
+  const defaultTabs = () => [T('today', 'Lifting', '🏋️', 'program'), T('custom', 'Custom', '💪', 'workouts'), T('cardio', 'Cardio', '🏃', 'cardio'),
+    T('yoga', 'Yoga', '🧘', 'yoga'), T('history', 'History', '📅', 'history'), T('progress', 'Progress', '📈', 'progress')];
+  const findTab = (state, id) => state.tabs.find((t) => t.id === id);
+  // A tab with a workout in progress stays until it is finished.
+  function tabOn(state, id) {
+    const t = findTab(state, id), c = state.custom.current;
+    return id === 'settings' || (!!t && (t.on || (id === 'today' && !!state.current) || (!!c && (c.tab || 'custom') === id)));
+  }
+  function addTab(state, kind, id) {
+    const t = kind === 'cardio' ? T(id, 'New cardio', '🚴', kind) : T(id, 'New workouts', '⭐', kind), i = state.tabs.findIndex((x) => x.kind === 'history');
+    state.tabs.splice(i < 0 ? state.tabs.length : i, 0, t);
+  }
+  // Routines from a deleted tab move to the built-in one. History is kept.
+  function removeTab(state, id) {
+    state.tabs = state.tabs.filter((t) => t.id !== id);
+    state.custom.routines.forEach((x) => { if (x.tab === id) { x.tab = 'custom'; findTab(state, 'custom').on = true; } });
+  }
 
-  // date -> 'A' or 'B' for lifting days from today on.
+  // Cardio minutes for each of the last n weeks, oldest first. Without a tab id, all cardio.
+  function cardioWeeks(state, tab, now, n) {
+    const wk = weekOf(localISO(now)), out = Array(n).fill(0);
+    state.custom.log.forEach((c) => {
+      if (c.kind !== 'activity' || (tab && (c.tab || 'cardio') !== tab)) return;
+      const g = Math.round((fromISO(wk) - fromISO(weekOf(localISO(new Date(c.date))))) / 6048e5);
+      if (g >= 0 && g < n) out[n - 1 - g] += c.min;
+    });
+    return out;
+  }
+
+  // What a lifting day asks of the yoga: areas worked, and the ones special to that day.
+  function liftNeeds(state, name, ids) {
+    const areas = (list) => [...new Set(list.flatMap((id) => (state.lifts[id] && state.lifts[id].areas) || []))];
+    const wants = areas(ids), days = state.program.days.map((d) => areas(d.ex.map((e) => e.id)));
+    return { ctx: 'd:' + name, wants: wants.length ? wants : CUSTOM.wants, key: wants.filter((x) => !days.every((d) => d.includes(x))) };
+  }
+  // date -> needs, for lifting and custom workout days from today on.
   function liftTypes(state, now) {
-    const out = {}, other = state.next === 'A' ? 'B' : 'A', c = state.custom;
-    c.log.concat(c.current || []).forEach((w) => { if (w.kind !== 'activity') out[localISO(new Date(w.date))] = 'custom'; });
-    state.history.forEach((h) => { out[localISO(new Date(h.date))] = h.type; });
+    const out = {}, c = state.custom;
+    c.log.concat(c.current || []).forEach((w) => { if (w.kind !== 'activity') out[localISO(new Date(w.date))] = CUSTOM; });
+    state.history.forEach((h) => { out[localISO(new Date(h.date))] = liftNeeds(state, h.type, h.lifts.map((l) => l.id)); });
     // With the Workout tab off there are no planned lifting days.
-    if (tabOn(state, 'today')) upcoming(state.settings.days, state.history, now, 30, state.settings.start).forEach((d, i) => { out[localISO(d)] = i % 2 ? other : state.next; });
+    if (tabOn(state, 'today')) upcoming(state.settings.days, state.history, now, 30, state.settings.start).forEach((d, i) => {
+      const p = nextDay(state, i); out[localISO(d)] = liftNeeds(state, p.name, p.ex.map((e) => e.id));
+    });
     return out;
   }
 
@@ -192,8 +411,8 @@
     return r;
   }
 
-  function pickYoga(lib, y, date, ctx, avoid) {
-    const s = y.set, lifting = ctx !== 'rest', target = lifting ? s.liftMin : s.restMin;
+  function pickYoga(lib, y, date, need, avoid) {
+    const s = y.set, lifting = need.ctx !== 'rest', target = lifting ? s.liftMin : s.restMin;
     const cap = lifting ? Math.max(1, s.level - 1) : s.level; // easier on lifting days
     const rated = yogaRatings(y), yday = y.plan[addDays(date, -1)];
     let best = null, top = -Infinity;
@@ -201,7 +420,8 @@
       if (v.id === avoid || v.min > target + SLACK || v.level > cap) return;
       if (v.type !== 'flow' && !s.types.includes(v.type)) return;
       if (BAD.includes(rated[v.id])) return;
-      let n = v.focus.some((f) => WANTS[ctx].includes(f)) ? 4 : 0;
+      let n = v.focus.some((f) => need.wants.includes(f)) ? 4 : 0;
+      if (v.focus.some((f) => need.key.includes(f))) n += 2;
       n -= Math.abs(target - v.min) * 0.25;
       for (const d in y.plan) {
         if (d === date || y.plan[d].id !== v.id) continue;
@@ -219,7 +439,7 @@
     });
     return best;
   }
-  const entry = (v, ctx, sig) => ({ id: v.id, title: v.title, min: v.min, ctx, sig });
+  const entry = (v, need, sig) => ({ id: v.id, title: v.title, min: v.min, ctx: need.ctx, wants: need.wants, key: need.key, sig });
 
   // Fills this week (and next week, once it is Saturday). Done days never change. Other days from
   // today on are re-picked only when their settings, lifting day or ratings change.
@@ -233,17 +453,17 @@
       const e = y.plan[d];
       if (e && locked(d)) continue;
       if (!s.days.includes(fromISO(d).getDay())) { delete y.plan[d]; continue; }
-      const ctx = lifts[d] || 'rest';
-      const sig = [ctx, ctx === 'rest' ? s.restMin : s.liftMin, s.level, s.types.slice().sort().join('+')].join('|');
+      const need = lifts[d] || REST;
+      const sig = [need.ctx, need.wants.join('+'), need.key.join('+'), need === REST ? s.restMin : s.liftMin, s.level, s.types.slice().sort().join('+')].join('|');
       if (e && e.sig === sig && !BAD.includes(rated[e.id])) continue;
-      const v = pickYoga(lib, y, d, ctx);
-      if (v) y.plan[d] = entry(v, ctx, sig); else delete y.plan[d];
+      const v = pickYoga(lib, y, d, need);
+      if (v) y.plan[d] = entry(v, need, sig); else delete y.plan[d];
     }
     return JSON.stringify(y.plan) !== before;
   }
   function swapYoga(state, lib, date) {
-    const y = state.yoga, e = y.plan[date], v = pickYoga(lib, y, date, e.ctx, e.id);
-    if (v) y.plan[date] = entry(v, e.ctx, e.sig);
+    const y = state.yoga, e = y.plan[date], v = pickYoga(lib, y, date, e, e.id);
+    if (v) y.plan[date] = entry(v, e, e.sig);
     return !!v;
   }
 
@@ -285,7 +505,7 @@
     state.breakSeen = state.history[state.history.length - 1].date;
     if (!pct) return;
     for (const id in state.weights) {
-      state.weights[id] = Math.min(state.weights[id], Math.max(BAR, round5(state.weights[id] * (1 - pct / 100))));
+      state.weights[id] = Math.min(state.weights[id], roundFor(state, state.lifts[id].kind, state.weights[id] * (1 - pct / 100)));
       state.fails[id] = 0;
     }
   }
@@ -318,8 +538,8 @@
 
   // ---- Custom workouts ----
   const customSet = (e) => ({ name: e.name, reps: e.reps, weight: e.weight, sets: Array(e.sets).fill(null) });
-  function startCustom(state, routine, dateISO) {
-    state.custom.current = { kind: 'workout', date: dateISO, name: routine ? routine.name : 'Custom workout', routine: routine ? routine.id : null, ex: routine ? routine.ex.map(customSet) : [] };
+  function startCustom(state, routine, dateISO, tab) {
+    state.custom.current = { kind: 'workout', tab, date: dateISO, name: routine ? routine.name : 'Custom workout', routine: routine ? routine.id : null, ex: routine ? routine.ex.map(customSet) : [] };
   }
   // Logs it. The routine remembers the weights used. Never touches the A/B program.
   function finishCustom(state) {
@@ -335,7 +555,12 @@
     return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10 : null;
   }
 
-  const api = { TABS, tabOn, setsFor, reminder, breakDays, endBreak, backupDue, startCustom, finishCustom, customSet, bwAverage, addDays, dayGap, normalize, localISO, fillYoga, swapYoga, spreadDays, yogaWeeks, DAY_NAMES, PRESETS, upcoming, sameDay, BAR, LIFTS, WORKOUTS, round5, defaultState, warmups, plates, newSession, liftSucceeded, finishSession };
+  const api = {
+    BUILTIN, TEMPLATES, ITEMS, EQUIP, clone, plates, closest, plateSizes, barStep, stepFor, floorFor, roundFor, defaultState, normalize, liftName, dayLabel, nextDay, programLifts,
+    warmups, newSession, liftSucceeded, finishSession, programDraft, checkDraft, setProgram, setUnit, aiPrompt, readAI,
+    DAY_NAMES, PRESETS, upcoming, sameDay, localISO, addDays, dayGap, findTab, tabOn, addTab, removeTab, cardioWeeks, fillYoga, swapYoga, spreadDays, yogaWeeks,
+    breakDays, endBreak, backupDue, reminder, startCustom, finishCustom, customSet, bwAverage,
+  };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SL = api;
 })(this);

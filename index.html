@@ -52,7 +52,8 @@
   .list { padding: 0; margin: 0; }
   nav { position: fixed; bottom: 0; left: 0; right: 0; background: #0c0e11; border-top: 1px solid var(--line);
     display: flex; padding-bottom: env(safe-area-inset-bottom); z-index: 10; }
-  nav button { flex: 1; min-width: 0; padding: 12px 0 10px; background: none; color: var(--muted); font-size: 12px; font-weight: 600; }
+  nav { overflow-x: auto; }
+  nav button { flex: 1 0 auto; min-width: 50px; padding-left: 2px !important; padding-right: 2px !important; white-space: nowrap; padding: 12px 0 10px; background: none; color: var(--muted); font-size: 12px; font-weight: 600; }
   nav button.on { color: var(--text); }
   nav button span { display: block; font-size: 20px; line-height: 1.1; }
   #timer { position: fixed; left: 10px; right: 10px; bottom: calc(66px + env(safe-area-inset-bottom)); max-width: 540px; margin: 0 auto;
@@ -80,6 +81,12 @@
   .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
   .grid3 label { font-size: 12px; color: var(--muted); }
   .grid3 input[type=number] { width: 100%; margin-top: 2px; }
+  header h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header { gap: 12px; } header .sub { white-space: nowrap; }
+  select { background: var(--card2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 8px; font: inherit; width: 100%; min-width: 0; margin-top: 2px; }
+  textarea { resize: vertical; min-height: 90px; }
+  summary h2 { display: inline; color: var(--text); }
+  .stack > .btn + .btn { margin-top: 10px; }
   .skipped { opacity: .55; }
   summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
   .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; z-index: 20; }
@@ -108,23 +115,17 @@
 </div>
 
 <nav>
-  <button data-tab="today" class="on"><span>🏋️</span>Workout</button>
-  <button data-tab="custom"><span>💪</span>Custom</button>
-  <button data-tab="yoga"><span>🧘</span>Yoga</button>
-  <button data-tab="history"><span>📅</span>History</button>
-  <button data-tab="progress"><span>📈</span>Progress</button>
-  <button data-tab="settings"><span>⚙️</span>Settings</button>
 </nav>
 
-<script src="logic.js?v=10"></script>
+<script src="logic.js?v=11"></script>
 <script>
-if (!SL.tabOn && !sessionStorage.getItem('sl-reloaded')) {
+if (!SL.setProgram && !sessionStorage.getItem('sl-reloaded')) {
   sessionStorage.setItem('sl-reloaded', '1');
   location.reload();
 }
 const KEY = 'stronglifts-3x5-v1';
 let state = load();
-let tab = 'today';
+let tab = state.tabs.filter((t) => SL.tabOn(state, t.id)).map((t) => t.id)[0] || 'settings';
 let yoga = null, yogaErr = false, yogaPastOpen = false;
 
 function load() {
@@ -136,6 +137,8 @@ function load() {
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
 
+let lastId = 0;
+const uid = () => (lastId = Math.max(Date.now(), lastId + 1));
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmtDate = (iso) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -147,7 +150,13 @@ function schedText(date) {
   if (SL.sameDay(date, tmr)) return 'Tomorrow';
   return date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 }
-const platesText = (w) => { const p = SL.plates(w); return p.length ? p.join(' + ') + ' per side' : 'Empty bar'; };
+const U = () => state.settings.unit;
+const DIST = () => (U() === 'kg' ? 'km' : 'mi');
+function platesText(w) {
+  const eq = state.settings.eq, p = SL.plates(w, eq);
+  if (p) return p.length ? p.join(' + ') + ' per side' : 'Empty bar';
+  return `<span class="rep">Can't load ${w}. Closest: ${SL.closest(w, eq)}</span>`;
+}
 
 // ---------- Views ----------
 function render() {
@@ -162,22 +171,17 @@ function hardRefresh() {
 }
 function renderInner() {
   if (yoga && SL.fillYoga(state, yoga, new Date())) save();
-  const home = Object.keys(SL.TABS).find((t) => SL.tabOn(state, t)) || 'settings';
+  const shown = state.tabs.filter((t) => SL.tabOn(state, t.id)), home = shown.length ? shown[0].id : 'settings';
   if (!SL.tabOn(state, tab)) tab = home;
-  $('#ttl').textContent = SL.setsFor(state, 'squat') + '×5';
-  document.querySelectorAll('nav button').forEach((b) => { b.classList.toggle('on', b.dataset.tab === tab); b.style.display = SL.tabOn(state, b.dataset.tab) ? '' : 'none'; });
-  $('#hdrSub').textContent = state.current ? 'Workout ' + state.current.type + ' in progress' : 'Next: Workout ' + state.next + nextWhen();
-  if (!SL.tabOn(state, 'today')) $('#hdrSub').textContent = '';
-  if (tab === 'custom') $('#hdrSub').textContent = state.custom.current ? 'In progress' : 'Your own workouts';
-  if (tab === 'yoga') $('#hdrSub').textContent = 'Yoga With Adriene';
+  const cur = SL.findTab(state, tab), kind = cur ? cur.kind : 'settings';
+  $('nav').innerHTML = shown.concat({ id: 'settings', name: 'Settings', icon: '⚙️' }).map((t) => `<button data-tab="${esc(t.id)}" class="${t.id === tab ? 'on' : ''}"><span>${esc(t.icon)}</span>${esc(t.name)}</button>`).join('');
+  document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; render(); window.scrollTo(0, 0); }));
+  $('#ttl').textContent = kind === 'program' ? state.program.name : cur ? cur.name : 'Settings';
+  $('#hdrSub').textContent = kind === 'program' ? (state.current ? 'In progress' : 'Next: ' + SL.dayLabel(SL.nextDay(state).name) + nextWhen()) : kind === 'yoga' ? 'Yoga With Adriene' : '';
   const v = $('#view');
-  if (tab === 'today') v.innerHTML = state.current ? viewSession() : viewNext();
-  if (tab === 'custom') v.innerHTML = viewCustom();
-  if (tab === 'yoga') v.innerHTML = viewYoga();
-  if (tab === 'history') v.innerHTML = viewHistory();
-  if (tab === 'progress') v.innerHTML = viewProgress();
-  if (tab === 'settings') v.innerHTML = viewSettings();
-  if (tab === home && tab !== 'today') v.innerHTML = viewBackup() + v.innerHTML;
+  v.innerHTML = { program: () => (state.current ? viewSession() : viewNext()), workouts: () => viewCustom(cur), cardio: () => viewCardio(cur), yoga: viewYoga, history: viewHistory, progress: viewProgress,
+    settings: () => (pdraft ? viewProgramEditor() : viewSettings()) }[kind]();
+  if (tab === home && kind !== 'program' && kind !== 'settings') v.innerHTML = viewBackup() + v.innerHTML;
 }
 
 function nextWhen() {
@@ -187,29 +191,25 @@ function nextWhen() {
 
 function viewNext() {
   const up = SL.upcoming(state.settings.days, state.history, new Date(), 4, state.settings.start);
-  const isToday = up.length && SL.sameDay(up[0], new Date());
-  const ids = SL.WORKOUTS[state.next];
+  const isToday = up.length && SL.sameDay(up[0], new Date()), d = SL.nextDay(state), label = esc(SL.dayLabel(d.name)), P = state.program;
   const bw = lastBW();
   return viewNotices() + `
   <div class="card">
-    <div class="row"><h2>Workout ${state.next}</h2><span class="muted small">${up.length ? (isToday ? '<b class="up">Today</b>' : schedText(up[0])) : state.history.length + ' done'}</span></div>
+    <div class="row"><h2>${label}</h2><span class="muted small">${up.length ? (isToday ? '<b class="up">Today</b>' : schedText(up[0])) : state.history.length + ' done'}</span></div>
     <ul class="list" style="margin-top:8px">
-      ${ids.map((id) => `<li class="row"><span>${SL.LIFTS[id].name}</span>
-        <span><b>${SL.setsFor(state, id)}×${SL.LIFTS[id].reps} ${state.weights[id]} lb</b>
-        ${state.fails[id] ? `<span class="tag rep">miss ${state.fails[id]}/3</span>` : ''}</span></li>`).join('')}
+      ${d.ex.map((e) => `<li class="row"><span>${esc(SL.liftName(state, e.id))}</span>
+        <span><b>${e.sets}×${e.reps} ${wText(state.weights[e.id])}</b>
+        ${state.fails[e.id] ? `<span class="tag rep">miss ${state.fails[e.id]}/${P.misses}</span>` : ''}</span></li>`).join('')}
     </ul>
   </div>
-  <button class="btn ${up.length && !isToday ? 'ghost' : ''}" onclick="startWorkout()">Start Workout ${state.next}${up.length && !isToday ? ' anyway' : ''}</button>
+  <button class="btn ${up.length && !isToday ? 'ghost' : ''}" onclick="startWorkout()">Start ${label}${up.length && !isToday ? ' anyway' : ''}</button>
   ${up.length ? `<div class="card"><h3 style="margin-top:0">Coming up · ${state.settings.days.length}×/week</h3>
-    <ul class="list">${up.map((d, i) => `<li class="row small"><span>${schedText(d)}</span><span class="tag">${i % 2 === 0 ? state.next : (state.next === 'A' ? 'B' : 'A')}</span></li>`).join('')}</ul></div>` : ''}
-  ${bw ? `<p class="muted small" style="text-align:center">Last bodyweight: ${bw} lb</p>` : ''}
-  <div class="card small muted">
-    A: Squat · Bench · Pendlay Row &nbsp;|&nbsp; B: Squat · Overhead Press · Deadlift (1×5).<br>
-    Hit all reps and the lift goes up next time (+5, deadlift +10). Miss and you repeat the weight. Miss the same weight 3 workouts in a row and it drops 10%.
-  </div>`;
+    <ul class="list">${up.map((x, i) => `<li class="row small"><span>${schedText(x)}</span><span class="tag">${esc(SL.nextDay(state, i).name)}</span></li>`).join('')}</ul></div>` : ''}
+  ${bw ? `<p class="muted small" style="text-align:center">Last bodyweight: ${bw} ${U()}</p>` : ''}
+  <div class="card small muted">Hit every rep and the weight goes up next time. Miss and you repeat it. ${P.drop ? `Miss the same weight ${P.misses} time${P.misses === 1 ? '' : 's'} in a row and it drops ${P.drop}%.` : ''}
+    <button class="btn sm ghost" style="display:block;margin-top:10px" onclick="openSection('program')">Change program</button></div>`;
 }
 
-const st0 = () => state;
 function viewNotices() {
   let out = '';
   const gap = SL.breakDays(state, new Date());
@@ -231,12 +231,12 @@ function takeBreak(p) { SL.endBreak(state, p); save(); render(); }
 
 // ---------- Custom workouts ----------
 let draft = null; // routine being edited
-const wText = (w) => (w ? w + ' lb' : 'bodyweight');
+const wText = (w) => (w ? w + ' ' + U() : 'bodyweight');
 const num = (v, d) => { const n = parseFloat(v); return n >= 0 ? n : d; };
 function customCard(c, ci) {
-  return `<div class="card"><div class="row"><b>${fmtDate(c.date)} · ${esc(c.name)}</b>
-      <span class="muted small">${c.kind === 'activity' ? esc(c.min) + ' min' : 'Custom'}</span></div>
-    ${c.kind === 'activity' ? '' : `<ul class="list" style="margin-top:6px">${c.ex.map((e) => `<li class="row small"><span>${esc(e.name)}</span><span><b>${wText(e.weight)}</b> · ${e.sets.join('/')}</span></li>`).join('')}</ul>`}
+  const t = SL.findTab(state, c.tab || (c.kind === 'activity' ? 'cardio' : 'custom'));
+  return `<div class="card"><div class="row"><b>${fmtDate(c.date)} · ${esc(c.name)}</b><span class="muted small">${t ? esc(t.name) : ''}</span></div>
+    ${c.kind === 'activity' ? `<div class="small muted" style="margin-top:4px">${cardioText(c)}</div>` : `<ul class="list" style="margin-top:6px">${c.ex.map((e) => `<li class="row small"><span>${esc(e.name)}</span><span><b>${wText(e.weight)}</b> · ${e.sets.join('/')}</span></li>`).join('')}</ul>`}
     <button class="btn sm ghost" style="margin-top:8px" onclick="delCustom(${ci})">Delete</button></div>`;
 }
 function delCustom(ci) { if (confirm('Delete this from History?')) { state.custom.log.splice(ci, 1); save(); render(); } }
@@ -245,7 +245,7 @@ function exForm(btn) {
   return `<input class="txt" id="exName" placeholder="Exercise, like Dumbbell curl" aria-label="Exercise name" maxlength="60">
     <div class="grid3" style="margin:8px 0 10px"><label>Sets<input type="number" inputmode="numeric" id="exSets" value="3" min="1" max="20"></label>
       <label>Reps<input type="number" inputmode="numeric" id="exReps" value="10" min="1" max="999"></label>
-      <label>Weight (lb)<input type="number" inputmode="decimal" id="exWeight" placeholder="none"></label></div>
+      <label>Weight (${U()})<input type="number" inputmode="decimal" id="exWeight" placeholder="none"></label></div>
     <button class="btn sm ghost" onclick="${btn}">Add exercise</button>`;
 }
 function readEx() {
@@ -253,28 +253,26 @@ function readEx() {
   if (!name) { alert('Give the exercise a name.'); return null; }
   return { name, sets: Math.min(20, Math.max(1, Math.round(num($('#exSets').value, 3)))), reps: Math.min(999, Math.max(1, Math.round(num($('#exReps').value, 10)))), weight: num($('#exWeight').value, 0) };
 }
-function viewCustom() {
+function viewCustom(t) {
   const c = state.custom;
+  if (c.current && (c.current.tab || 'custom') !== t.id) return `<div class="card"><h2>${esc(c.current.name)} is in progress</h2><p class="small muted">Finish or discard it before starting another.</p><button class="btn" onclick="tab='${esc(c.current.tab || 'custom')}';render()">Go to it</button></div>`;
   if (c.current) return viewCustomSession(c.current);
   if (draft) return viewDraft();
-  return `${c.routines.map((r, i) => `<div class="card"><div class="row"><h2>${esc(r.name)}</h2><button class="btn sm ghost" onclick="editRoutine(${i})">Edit</button></div>
+  const mine = c.routines.map((r, i) => ({ r, i })).filter((x) => (x.r.tab || 'custom') === t.id);
+  return `${mine.map(({ r, i }) => `<div class="card"><div class="row"><h2>${esc(r.name)}</h2><button class="btn sm ghost" onclick="editRoutine(${i})">Edit</button></div>
       <ul class="list" style="margin:8px 0 12px">${r.ex.map((e) => `<li class="row small"><span>${esc(e.name)}</span><span><b>${e.sets}×${e.reps}</b> ${wText(e.weight)}</span></li>`).join('')}</ul>
       <button class="btn" onclick="beginCustom(${i})">Start</button></div>`).join('')}
-    ${c.routines.length ? '' : '<div class="card muted small">Save a routine you can repeat, or start a one-off workout. Nothing here changes your A/B program or its weights.</div>'}
-    <button class="btn ghost" onclick="draft={name:'',ex:[]};render()">New routine</button>
+    ${mine.length ? '' : '<div class="card muted small">Save a routine you can repeat, or start a one-off workout. Nothing here changes your main program or its weights.</div>'}
+    <button class="btn ghost" onclick="draft={name:'',ex:[]};render();window.scrollTo(0,0)">New routine</button>
     <button class="btn ghost" style="margin-top:10px" onclick="beginCustom(-1)">One-off workout</button>
-    <div class="card"><h3 style="margin-top:0">Log an activity</h3>
-      <input class="txt" id="actName" placeholder="Walk, bike, swim..." aria-label="Activity" maxlength="60">
-      <div class="row" style="margin-top:8px;gap:8px"><input type="number" inputmode="numeric" id="actMin" placeholder="min" aria-label="Minutes" style="width:84px">
-        <input type="date" id="actDate" aria-label="Date" class="txt" style="flex:1" value="${SL.localISO(new Date())}" max="${SL.localISO(new Date())}">
-        <button class="btn sm" onclick="logActivity()">Log</button></div></div>`;
+    ${viewAI(false)}`;
 }
 function viewDraft() {
   return `<div class="card"><h3 style="margin-top:0">${draft.id ? 'Edit routine' : 'New routine'}</h3>
       <input class="txt" placeholder="Name, like Hotel gym" aria-label="Routine name" maxlength="60" value="${esc(draft.name)}" oninput="draft.name=this.value">
       ${draft.ex.map((e, i) => `<div style="margin-top:14px"><div class="row"><input class="txt" aria-label="Exercise name" maxlength="60" value="${esc(e.name)}" oninput="draft.ex[${i}].name=this.value">
         <button class="btn sm ghost" aria-label="Remove ${esc(e.name)}" onclick="draft.ex.splice(${i},1);render()">✕</button></div>
-        <div class="grid3" style="margin-top:6px">${[['sets', 'Sets', 1, 20], ['reps', 'Reps', 1, 999], ['weight', 'Weight (lb)', 0, 9999]].map(([k, t, lo, hi]) => `<label>${t}<input type="number" inputmode="decimal" value="${e[k]}" onchange="draft.ex[${i}].${k}=Math.min(${hi},Math.max(${lo},${k === 'weight' ? '' : 'Math.round'}(num(this.value,${lo}))));this.value=draft.ex[${i}].${k}"></label>`).join('')}</div></div>`).join('')}</div>
+        <div class="grid3" style="margin-top:6px">${[['sets', 'Sets', 1, 20], ['reps', 'Reps', 1, 999], ['weight', `Weight (${U()})`, 0, 9999]].map(([k, t, lo, hi]) => `<label>${t}<input type="number" inputmode="decimal" value="${e[k]}" onchange="draft.ex[${i}].${k}=Math.min(${hi},Math.max(${lo},${k === 'weight' ? '' : 'Math.round'}(num(this.value,${lo}))));this.value=draft.ex[${i}].${k}"></label>`).join('')}</div></div>`).join('')}</div>
     <div class="card">${exForm('addDraftEx()')}</div>
     <button class="btn" onclick="saveRoutine()">Save routine</button>
     <button class="btn ghost" style="margin-top:10px" onclick="draft=null;render()">Cancel</button>
@@ -283,14 +281,14 @@ function viewDraft() {
 function viewCustomSession(w) {
   return `<div class="card"><h2>${esc(w.name)}</h2><div class="muted small">${fmtDate(w.date)}</div></div>
     ${w.ex.map((e, i) => `<div class="card"><div class="row"><div style="min-width:0"><h2>${esc(e.name)}</h2><div class="muted small">${e.sets.length}×${e.reps}</div></div>
-        <div class="row" style="gap:6px"><button class="pm" aria-label="Less weight" onclick="customWeight(${i},-5)">−</button><div class="weight" style="font-size:18px">${wText(e.weight)}</div><button class="pm" aria-label="More weight" onclick="customWeight(${i},5)">+</button></div></div>
+        <div class="row" style="gap:6px"><button class="pm" aria-label="Less weight" onclick="customWeight(${i},${-SL.stepFor(state, 'other')})">−</button><div class="weight" style="font-size:18px">${wText(e.weight)}</div><button class="pm" aria-label="More weight" onclick="customWeight(${i},${SL.stepFor(state, 'other')})">+</button></div></div>
       <div class="sets" style="flex-wrap:wrap">${e.sets.map((r, j) => `<button class="set ${r === null ? '' : r >= e.reps ? 'done' : 'miss'}" onclick="customTap(${i},${j})">${r === null ? e.reps : r}</button>`).join('')}</div></div>`).join('')}
     <details class="card" ${w.ex.length ? '' : 'open'}><summary>Add an exercise</summary><div style="margin-top:8px">${exForm('addSessionEx()')}</div></details>
     <button class="btn" onclick="finishCustomWorkout()">Finish workout</button>
     ${w.routine || !w.ex.length ? '' : '<button class="btn ghost" style="margin-top:10px" onclick="saveAsRoutine()">Save as a routine</button>'}
     <button class="btn ghost" style="margin-top:10px" onclick="if(confirm('Discard this workout?')){state.custom.current=null;stopTimer();render()}">Discard</button>`;
 }
-function beginCustom(i) { unlockAudio(); SL.startCustom(state, state.custom.routines[i] || null, new Date().toISOString()); save(); render(); window.scrollTo(0, 0); }
+function beginCustom(i) { unlockAudio(); SL.startCustom(state, state.custom.routines[i] || null, new Date().toISOString(), tab); save(); render(); window.scrollTo(0, 0); }
 function editRoutine(i) { draft = JSON.parse(JSON.stringify(state.custom.routines[i])); render(); window.scrollTo(0, 0); }
 function addDraftEx() { const e = readEx(); if (e) { draft.ex.push(e); render(); } }
 function addSessionEx() { const e = readEx(); if (e) { state.custom.current.ex.push(SL.customSet(e)); save(); render(); } }
@@ -299,17 +297,17 @@ function saveRoutine() {
   if ($('#exName').value.trim()) draft.ex.push(readEx()); // typed but not added yet
   if (!draft.name || !draft.ex.length || draft.ex.some((e) => !e.name.trim())) { alert('A routine needs a name and at least one named exercise.'); render(); return; }
   const rs = state.custom.routines, i = rs.findIndex((r) => r.id === draft.id);
-  if (i >= 0) rs[i] = draft; else rs.push(Object.assign(draft, { id: Date.now() }));
+  if (i >= 0) rs[i] = draft; else rs.push(Object.assign(draft, { id: uid(), tab }));
   draft = null; save(); render(); window.scrollTo(0, 0);
 }
 function delRoutine() { if (confirm('Delete this routine? Past workouts stay in History.')) { state.custom.routines = state.custom.routines.filter((r) => r.id !== draft.id); draft = null; save(); render(); } }
 function saveAsRoutine() {
   const w = state.custom.current, name = (prompt('Name this routine:', '') || '').trim(); if (!name) return;
-  const id = Date.now();
-  state.custom.routines.push({ id, name, ex: w.ex.map((e) => ({ name: e.name, sets: e.sets.length, reps: e.reps, weight: e.weight })) });
+  const id = uid();
+  state.custom.routines.push({ id, tab, name, ex: w.ex.map((e) => ({ name: e.name, sets: e.sets.length, reps: e.reps, weight: e.weight })) });
   w.routine = id; w.name = name; save(); render();
 }
-function customWeight(i, d) { const e = state.custom.current.ex[i]; e.weight = Math.max(0, e.weight + d); save(); render(); }
+function customWeight(i, d) { const e = state.custom.current.ex[i]; e.weight = Math.max(0, Math.round((e.weight + d) * 100) / 100); save(); render(); }
 function customTap(i, j) {
   unlockAudio();
   const w = state.custom.current, e = w.ex[i], r = e.sets[j];
@@ -324,11 +322,101 @@ function finishCustomWorkout() {
   if (w.ex.some((e) => e.sets.some((r) => r === null)) && !confirm('Some sets are not marked. Finish anyway?')) return;
   SL.finishCustom(state); save(); stopTimer(); if (SL.tabOn(state, 'history')) tab = 'history'; render(); window.scrollTo(0, 0);
 }
+function cardioText(c) {
+  if (!c.dist) return esc(c.min) + ' min';
+  const pace = Math.round(c.min * 60 / c.dist), u = esc(c.unit || 'mi');
+  return `${esc(c.min)} min · ${esc(c.dist)} ${u} · ${Math.floor(pace / 60)}:${String(pace % 60).padStart(2, '0')} per ${u}`;
+}
+function viewCardio(t) {
+  const mine = state.custom.log.map((c, i) => ({ c, i })).filter((x) => x.c.kind === 'activity' && (x.c.tab || 'cardio') === t.id).sort((a, b) => new Date(b.c.date) - new Date(a.c.date));
+  const wk = SL.cardioWeeks(state, t.id, new Date(), 8), today = SL.localISO(new Date()), names = [...new Set(mine.map((x) => x.c.name).concat(['Walk', 'Run', 'Bike', 'Swim', 'Row', 'Elliptical', 'Hike']))];
+  return `<div class="card"><h3 style="margin-top:0">Log a session</h3>
+      <input class="txt" id="actName" list="actList" placeholder="Walk, run, bike..." aria-label="Activity" maxlength="60" value="${mine.length ? esc(mine[0].c.name) : ''}"><datalist id="actList">${names.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
+      <div class="grid3" style="margin:8px 0 10px;grid-template-columns:1fr 1fr 1.5fr"><label>Minutes<input type="number" inputmode="numeric" id="actMin"></label>
+        <label>Distance (${DIST()})<input type="number" inputmode="decimal" step="0.01" id="actDist" placeholder="optional"></label>
+        <label>Date<input type="date" id="actDate" class="txt" style="margin-top:2px;padding:10px 6px" value="${today}" max="${today}"></label></div>
+      <button class="btn" onclick="logActivity()">Log</button></div>
+    ${mine.length ? `<div class="card"><div class="row"><h2>This week</h2><b>${wk[7]} min</b></div>${wk.filter((x) => x).length > 1 ? chart(wk.map((y) => ({ y })), '#f0a83a') + '<div class="small muted">Minutes per week, last 8 weeks</div>' : ''}</div>
+    <div class="card"><h3 style="margin-top:0">Recent</h3><ul class="list">${mine.slice(0, 15).map(({ c, i }) => `<li class="row small"><span><b>${esc(c.name)}</b><br><span class="muted">${fmtDate(c.date)} · ${cardioText(c)}</span></span>
+      <button class="btn sm ghost" aria-label="Delete ${esc(c.name)}, ${fmtDate(c.date)}" onclick="delCustom(${i})">✕</button></li>`).join('')}</ul></div>` : ''}`;
+}
 function logActivity() {
-  const name = $('#actName').value.trim(), min = Math.round(num($('#actMin').value, 0)), d = $('#actDate').value;
+  const name = $('#actName').value.trim(), min = Math.round(num($('#actMin').value, 0)), d = $('#actDate').value, dist = Math.round(num($('#actDist').value, 0) * 100) / 100;
   if (!name || !min || !d) { alert('Enter an activity, minutes and a date.'); return; }
-  state.custom.log.push({ kind: 'activity', date: new Date(d + 'T12:00:00').toISOString(), name, min });
-  save(); if (SL.tabOn(state, 'history')) tab = 'history'; render();
+  state.custom.log.push(Object.assign({ kind: 'activity', tab, date: new Date(d + 'T12:00:00').toISOString(), name, min }, dist ? { dist, unit: DIST() } : {}));
+  save(); render();
+}
+
+// ---------- Ask an AI ----------
+// Nothing is sent from here. The request opens in Claude or gets copied, and the answer is pasted back.
+let ai = { goal: '', minutes: 45, avoid: '', text: '', open: false };
+function viewAI(program) {
+  return `<details class="card" ${ai.open ? 'open' : ''} ontoggle="ai.open=this.open"><summary><h2>✨ Ask AI for a ${program ? 'program' : 'workout'}</h2></summary>
+    <p class="small muted">1. Say what you want. Your equipment and working weights go along with it, so set those in Settings first.</p>
+    <input class="txt" placeholder="Goal, like build muscle or full body in a hotel" aria-label="Goal" maxlength="300" value="${esc(ai.goal)}" oninput="ai.goal=this.value">
+    <input class="txt" style="margin-top:8px" placeholder="Anything to avoid (optional)" aria-label="Anything to avoid" maxlength="300" value="${esc(ai.avoid)}" oninput="ai.avoid=this.value">
+    <div class="warm">${[20, 30, 45, 60].map((m) => `<button class="chip ${ai.minutes === m ? 'on' : ''}" onclick="ai.minutes=${m};render()">${m} min</button>`).join('')}</div>
+    <div class="row" style="justify-content:flex-start;gap:8px;margin-top:12px"><button class="btn sm" onclick="askAI(${program},true)">Ask Claude</button><button class="btn sm ghost" onclick="askAI(${program},false,this)">Copy for any AI</button></div>
+    <p class="small muted" style="margin-bottom:6px">2. Copy the whole answer and paste it here. If Claude opens with an empty box, paste there first. The request is already copied.</p>
+    <textarea class="txt" aria-label="AI answer" placeholder="Paste the answer" oninput="ai.text=this.value">${esc(ai.text)}</textarea>
+    <button class="btn sm" style="margin-top:8px" onclick="useAI(${program})">Review it</button></details>`;
+}
+function askAI(program, open, btn) {
+  const text = SL.aiPrompt(state, { program, goal: ai.goal, minutes: ai.minutes, avoid: ai.avoid });
+  const w = open ? () => window.open('https://claude.ai/new?q=' + encodeURIComponent(text), '_blank', 'noopener') : () => { btn.textContent = 'Copied'; };
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(w, () => { if (open) w(); else prompt('Copy this:', text); }); else if (open) w(); else prompt('Copy this:', text);
+}
+function useAI(program) {
+  const r = SL.readAI(state, ai.text);
+  if (r.error) { alert(r.error); return; }
+  if (program && !r.program) { alert('That is a single workout, not a program. Paste it in a workouts tab instead.'); return; }
+  if (!program && !r.routine) { alert('That is a full program. Paste it under Settings, Program instead.'); return; }
+  if (program) pdraft = r.program; else draft = r.routine;
+  ai.text = ''; ai.open = false; render(); window.scrollTo(0, 0);
+}
+
+// ---------- Program editor ----------
+let pdraft = null;
+const KINDS = [['barbell', 'Barbell'], ['dumbbell', 'Dumbbell'], ['other', 'Other']];
+function editProgram(key) {
+  if (state.current) { alert('Finish or discard the workout in progress first.'); return; }
+  pdraft = SL.programDraft(state, key ? SL.TEMPLATES[key] : state.program); render(); window.scrollTo(0, 0);
+}
+function pEx(d, i) { return pdraft.days[d].ex[i]; }
+// Weight, increase and type belong to the lift, so they change on every day it appears.
+function pSet(d, i, k, v) {
+  const e = pEx(d, i); e[k] = v;
+  if (['weight', 'inc', 'kind'].includes(k)) pdraft.days.forEach((x) => x.ex.forEach((o) => { if (o !== e && o.name.trim().toLowerCase() === e.name.trim().toLowerCase()) o[k] = v; }));
+}
+function pName(d, i, v) {
+  const e = pEx(d, i), id = Object.keys(state.lifts).find((x) => state.lifts[x].name.toLowerCase() === v.trim().toLowerCase()); e.name = v;
+  if (id) { Object.assign(e, { kind: state.lifts[id].kind, inc: state.lifts[id].inc, weight: state.weights[id] }); render(); }
+}
+function pAdd(d) { pdraft.days[d].ex.push({ name: '', sets: 3, reps: 5, weight: 0, inc: 0, kind: 'other' }); render(); }
+function pMove(list, i) { const x = list.splice(i, 1)[0]; list.splice(i - 1, 0, x); render(); }
+function saveProgram() {
+  const err = SL.checkDraft(pdraft); if (err) { alert(err); return; }
+  SL.setProgram(state, pdraft, new Date()); pdraft = null; save();
+  tab = 'today'; if (!SL.tabOn(state, 'today')) SL.findTab(state, 'today').on = true;
+  save(); render(); window.scrollTo(0, 0);
+}
+function viewProgramEditor() {
+  const n = (label, val, lo, hi, set) => `<label>${label}<input type="number" inputmode="decimal" value="${val}" onchange="this.value=Math.min(${hi},Math.max(${lo},num(this.value,${lo})));${set}"></label>`;
+  return `<div class="card"><h3 style="margin-top:0">Program</h3><input class="txt" aria-label="Program name" maxlength="40" value="${esc(pdraft.name)}" oninput="pdraft.name=this.value">
+      <p class="small muted" style="margin-bottom:0">The app goes through these days in order on your training days. An exercise keeps its weight if you switch programs.</p></div>
+    <datalist id="liftList">${Object.values(state.lifts).map((l) => `<option value="${esc(l.name)}">`).join('')}</datalist>
+    ${pdraft.days.map((d, di) => `<div class="card"><div class="row"><input class="txt" style="font-weight:700" aria-label="Day name" maxlength="30" value="${esc(d.name)}" oninput="pdraft.days[${di}].name=this.value">
+      ${di ? `<button class="btn sm ghost" aria-label="Move day up" onclick="pMove(pdraft.days,${di})">↑</button>` : ''}<button class="btn sm ghost" aria-label="Remove day" onclick="if(confirm('Remove this day?')){pdraft.days.splice(${di},1);render()}">✕</button></div>
+      ${d.ex.map((e, i) => `<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px"><div class="row"><input class="txt" list="liftList" placeholder="Exercise" aria-label="Exercise name" maxlength="60" value="${esc(e.name)}" onchange="pName(${di},${i},this.value)" oninput="pEx(${di},${i}).name=this.value">
+        ${i ? `<button class="btn sm ghost" aria-label="Move up" onclick="pMove(pdraft.days[${di}].ex,${i})">↑</button>` : ''}<button class="btn sm ghost" aria-label="Remove exercise" onclick="pdraft.days[${di}].ex.splice(${i},1);render()">✕</button></div>
+        <div class="grid3" style="margin-top:8px">${n('Sets', e.sets, 1, 20, `pSet(${di},${i},'sets',Math.round(+this.value))`)}${n('Reps', e.reps, 1, 999, `pSet(${di},${i},'reps',Math.round(+this.value))`)}
+          <label>Type<select onchange="pSet(${di},${i},'kind',this.value);render()">${KINDS.map(([k, t]) => `<option value="${k}" ${e.kind === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+          ${n(`Weight (${U()})`, e.weight, 0, 2000, `pSet(${di},${i},'weight',+this.value);render()`)}${n('Add each time', e.inc, 0, 100, `pSet(${di},${i},'inc',+this.value);render()`)}</div></div>`).join('')}
+      <button class="btn sm ghost" style="margin-top:14px" onclick="pAdd(${di})">Add exercise</button></div>`).join('')}
+    <button class="btn ghost" onclick="pdraft.days.push({name:String.fromCharCode(65+pdraft.days.length%26),ex:[]});render()">Add a day</button>
+    <div class="card"><h3 style="margin-top:0">When you miss</h3><div class="grid3" style="grid-template-columns:1fr 1fr">${n('Misses before a drop', pdraft.misses, 1, 10, 'pdraft.misses=Math.round(+this.value)')}${n('Drop (%)', pdraft.drop, 0, 50, 'pdraft.drop=+this.value')}</div></div>
+    <button class="btn" onclick="saveProgram()">Use this program</button>
+    <button class="btn ghost" style="margin-top:10px" onclick="pdraft=null;render()">Cancel</button>`;
 }
 
 function viewSession() {
@@ -336,8 +424,8 @@ function viewSession() {
   return `
   <div class="card">
     <div class="row">
-      <div><h2>Workout ${s.type}</h2><div class="muted small">${fmtDate(s.date)}</div></div>
-      <div class="bw"><input type="number" inputmode="decimal" step="0.1" placeholder="${lastBW() || 'lb'}" value="${s.bodyweight ?? ''}"
+      <div><h2>${esc(SL.dayLabel(s.type))}</h2><div class="muted small">${fmtDate(s.date)}</div></div>
+      <div class="bw"><input type="number" inputmode="decimal" step="0.1" placeholder="${lastBW() || U()}" value="${s.bodyweight ?? ''}"
         onchange="setBW(this.value)" aria-label="Bodyweight"><span class="muted small">body<br>weight</span></div>
     </div>
   </div>
@@ -348,25 +436,24 @@ function viewSession() {
 }
 
 function liftCard(l, i) {
-  const def = SL.LIFTS[l.id];
-  const wu = SL.warmups(l.weight);
-  if (l.skipped) return `<div class="card row skipped"><div><h2>${def.name}</h2><div class="muted small">Skipped today. Weight stays at ${state.weights[l.id]} lb.</div></div>
+  const def = state.lifts[l.id], bar = def.kind === 'barbell', wu = SL.warmups(state, l.id, l.weight), st = SL.stepFor(state, def.kind);
+  if (l.skipped) return `<div class="card row skipped"><div><h2>${esc(l.name)}</h2><div class="muted small">Skipped today. Weight stays at ${wText(state.weights[l.id])}.</div></div>
     <button class="btn sm ghost" onclick="skipLift(${i})">Undo skip</button></div>`;
   return `
   <div class="card">
     <div class="row">
-      <div><h2>${def.name}</h2><div class="muted small">${l.sets.length}×${def.reps}</div></div>
+      <div style="min-width:0"><h2>${esc(l.name)}</h2><div class="muted small">${l.sets.length}×${l.reps}${def.kind === 'dumbbell' ? ', each hand' : ''}</div></div>
       <div class="row" style="gap:6px">
-        <button class="pm" onclick="adjWeight(${i},-5)">−</button>
-        <div><div class="weight">${l.weight} lb</div></div>
-        <button class="pm" onclick="adjWeight(${i},5)">+</button>
+        <button class="pm" aria-label="Less weight" onclick="adjWeight(${i},${-st})">−</button>
+        <div class="weight" ${l.weight ? '' : 'style="font-size:16px"'}>${wText(l.weight)}</div>
+        <button class="pm" aria-label="More weight" onclick="adjWeight(${i},${st})">+</button>
       </div>
     </div>
-    <div class="row" style="margin-top:6px"><button class="btn sm ghost" style="padding:5px 10px;font-size:13px" onclick="skipLift(${i})">Skip today</button><span class="plates">${platesText(l.weight)}</span></div>
-    ${wu.length ? `<div class="warm">${wu.map((w, j) => `<button class="chip ${l.warm[j] ? 'on' : ''}" onclick="toggleWarm(${i},${j})">
-      ${Math.round(w.pct * 100)}% · 5×${w.weight}${w.weight === SL.BAR ? ' (bar)' : ''}</button>`).join('')}</div>` : `<div class="warm"><span class="chip">No warmups needed at this weight</span></div>`}
-    <div class="sets">${l.sets.map((r, j) => `<button class="set ${r === null ? '' : r >= def.reps ? 'done' : 'miss'}"
-      onclick="tapSet(${i},${j})">${r === null ? def.reps : r}</button>`).join('')}</div>
+    <div class="row" style="margin-top:6px"><button class="btn sm ghost" style="padding:5px 10px;font-size:13px" onclick="skipLift(${i})">Skip today</button><span class="plates" style="text-align:right">${bar ? platesText(l.weight) : ''}</span></div>
+    ${bar ? (wu.length ? `<div class="warm">${wu.map((w, j) => `<button class="chip ${l.warm[j] ? 'on' : ''}" onclick="toggleWarm(${i},${j})">
+      ${Math.round(w.pct * 100)}% · 5×${w.weight}${w.weight === state.settings.eq.bar ? ' (bar)' : ''}</button>`).join('')}</div>` : `<div class="warm"><span class="chip">No warmups needed at this weight</span></div>`) : ''}
+    <div class="sets" style="flex-wrap:${l.sets.length > 5 ? 'wrap' : 'nowrap'}">${l.sets.map((r, j) => `<button class="set ${r === null ? '' : r >= l.reps ? 'done' : 'miss'}"
+      onclick="tapSet(${i},${j})">${r === null ? l.reps : r}</button>`).join('')}</div>
   </div>`;
 }
 
@@ -384,7 +471,7 @@ function yogaDone(date) { yogaSet(date, { done: !yLog(date).done }); render(); }
 function yogaFeel(date, i) { const f = YOGA_FEELS[i]; yogaSet(date, yLog(date).feel === f ? { feel: null } : { feel: f, done: true }); render(); }
 const yUrl = (d) => 'https://www.youtube.com/watch?v=' + encodeURIComponent(d.id);
 const yDate = (date) => fmtDate(date + 'T12:00:00');
-const yTag = (d) => (d.ctx === 'rest' ? '' : ` <span class="tag">${d.ctx === 'custom' ? 'Custom workout' : 'Workout ' + esc(d.ctx)}</span>`);
+const yTag = (d) => (d.ctx === 'rest' ? '' : ` <span class="tag">${d.ctx === 'custom' ? 'Custom workout' : esc(SL.dayLabel(String(d.ctx).replace(/^d:/, '')))}</span>`);
 function yogaSwap(date) { if (!SL.swapYoga(state, yoga, date)) alert('Nothing else fits. Try a longer length or more video types in Settings.'); save(); render(); }
 
 function yogaRow(d) {
@@ -412,7 +499,7 @@ function viewYoga() {
   }
   if (!w.now.length) out += `<div class="card muted">${state.yoga.set.days.length ? 'No videos fit your yoga settings. Try a longer length or an easier mix.' : 'No yoga days picked yet.'}</div>`;
   out += w.now.map((k) => `<div class="card"><h3 style="margin-top:0">Week of ${yDate(k.start)}</h3><ul class="list">${k.days.map(yogaRow).join('')}</ul></div>`).join('');
-  out += `<button class="btn ghost" onclick="tab='settings';render();document.getElementById('yset').scrollIntoView()">Yoga settings</button>`;
+  out += `<button class="btn ghost" onclick="openSection('yoga')">Yoga settings</button>`;
   if (w.past.length) out += `<details class="card" ${yogaPastOpen ? 'open' : ''} ontoggle="yogaPastOpen=this.open"><summary>Past weeks</summary>
     ${w.past.map((k) => `<h3>Week of ${yDate(k.start)}</h3><ul class="list">${k.days.map(yogaRow).join('')}</ul>`).join('')}</details>`;
   return out;
@@ -427,15 +514,14 @@ function viewYogaSettings() {
   const chips = (list, on, fn) => `<div class="warm" style="margin-top:0">${list.map(([v, label]) => `<button class="chip ${on(v) ? 'on' : ''}" aria-pressed="${!!on(v)}" onclick="${fn(v)}">${label}</button>`).join('')}</div>`;
   const label = (t) => `<p class="small muted" style="margin:14px 0 6px">${t}</p>`;
   const mins = [10, 15, 20, 30, 45, 60].map((m) => [m, m + ' min']);
-  return `<div class="card" id="yset"><h3 style="margin-top:0">Yoga</h3>
+  return `
     ${label('Days per week (uses non-lifting days first)')}${chips([1, 2, 3, 4, 5, 6, 7].map((n) => [n, n]), (n) => y.days.length === n, (n) => `yogaSetting('days',SL.spreadDays(${n},state.settings.days))`)}
     ${label('Which days')}${chips([1, 2, 3, 4, 5, 6, 0].map((d) => [d, SL.DAY_NAMES[d]]), (d) => y.days.includes(d), (d) => `yogaDay(${d})`)}
     ${label('Length on lifting days, about')}${chips(mins, (m) => y.liftMin === m, (m) => `yogaSetting('liftMin',${m})`)}
     ${label('Length on other days, about')}${chips(mins, (m) => y.restMin === m, (m) => `yogaSetting('restMin',${m})`)}
     ${label('Level')}${chips([[1, 'Gentle'], [2, 'Beginner'], [3, 'Harder']], (v) => y.level === v, (v) => `yogaSetting('level',${v})`)}
     ${label('Also include')}${chips(YOGA_TYPES, (t) => y.types.includes(t), (t) => `yogaType('${t}')`)}
-    <p class="small muted" style="margin-bottom:0">Picks follow your lifting days: shorter and easier, with hips and shoulders on Workout A days, hamstrings and back on Workout B days.</p>
-  </div>`;
+    <p class="small muted" style="margin-bottom:0">Picks follow your lifting days: shorter and easier, with aimed at what you lifted that day.</p>`;
 }
 
 function viewHistory() {
@@ -443,14 +529,14 @@ function viewHistory() {
   if (!all.length) return `<div class="card muted">No workouts yet.</div>`;
   return all.sort((a, b) => new Date(b.d) - new Date(a.d)).map(({ h, idx, c, ci }) => c ? customCard(c, ci) : `
     <div class="card">
-      <div class="row"><b>${fmtDate(h.date)} · ${h.type}</b>
-        <span class="muted small">${h.bodyweight ? h.bodyweight + ' lb BW' : ''}</span></div>
+      <div class="row"><b>${fmtDate(h.date)} · ${esc(h.type)}</b>
+        <span class="muted small">${h.bodyweight ? h.bodyweight + ' ' + U() + ' BW' : ''}</span></div>
       <ul class="list" style="margin-top:6px">
-        ${h.lifts.map((l) => `<li class="row small"><span>${SL.LIFTS[l.id].name}</span>
-          ${l.skipped ? '<span class="muted">skipped</span>' : `<span><b>${l.weight}</b> · ${l.sets.map((r) => r ?? 0).join('/')}
+        ${h.lifts.map((l) => `<li class="row small"><span>${esc(l.name || SL.liftName(state, l.id))}</span>
+          ${l.skipped ? '<span class="muted">skipped</span>' : `<span><b>${wText(l.weight)}</b> · ${l.sets.map((r) => r ?? 0).join('/')}
           ${SL.liftSucceeded(l) ? '<span class="up">✓</span>' : '<span class="rep">✗</span>'}</span>`}</li>`).join('')}
       </ul>
-      ${idx === state.history.length - 1 ? `<button class="btn sm ghost" style="margin-top:8px" onclick="undoLast()">Undo this workout</button>` : ''}
+      ${idx === state.history.length - 1 && state._undo ? `<button class="btn sm ghost" style="margin-top:8px" onclick="undoLast()">Undo this workout</button>` : ''}
     </div>`).join('');
 }
 
@@ -470,16 +556,16 @@ function chart(points, color) {
 }
 
 function viewProgress() {
-  let out = '';
-  for (const id in SL.LIFTS) {
-    if (!SL.tabOn(state, 'today') && !state.history.length) break;
-    const pts = [];
-    state.history.forEach((h) => h.lifts.forEach((l) => { if (l.id === id && !l.skipped) pts.push({ y: l.weight }); }));
-    const best = pts.length ? Math.max(...pts.map((p) => p.y)) : '–';
-    out += `<div class="card"><div class="row"><h2>${SL.LIFTS[id].name}</h2>
-      <span class="small muted">now ${state.weights[id]} · best ${best}</span></div>${chart(pts, '#e5483b')}</div>`;
-  }
-  return viewWeight() + out;
+  const inProgram = SL.programLifts(state), done = [...new Set(state.history.flatMap((h) => h.lifts.map((l) => l.id)))];
+  const ids = (SL.tabOn(state, 'today') ? inProgram : []).concat(done).filter((id, i, a) => state.lifts[id] && a.indexOf(id) === i);
+  const mins = SL.cardioWeeks(state, null, new Date(), 8);
+  return viewWeight() + (mins.some((m) => m) ? `<div class="card"><div class="row"><h2>Cardio</h2><span class="small muted">${mins[7]} min this week</span></div>${chart(mins.map((y) => ({ y })), '#f0a83a')}<div class="small muted">Minutes per week, last 8 weeks</div></div>` : '') +
+    ids.map((id) => {
+      const pts = [];
+      state.history.forEach((h) => h.lifts.forEach((l) => { if (l.id === id && !l.skipped) pts.push({ y: l.weight }); }));
+      return `<div class="card"><div class="row"><h2>${esc(SL.liftName(state, id))}</h2>
+        <span class="small muted">now ${wText(state.weights[id])}${pts.length ? ' · best ' + Math.max(...pts.map((p) => p.y)) : ''}</span></div>${chart(pts, '#e5483b')}</div>`;
+    }).join('');
 }
 
 let bwAll = false;
@@ -487,71 +573,78 @@ function viewWeight() {
   const today = SL.localISO(new Date()), days = Object.keys(state.bw).sort(), last = days[days.length - 1];
   const pts = days.map((d) => ({ y: state.bw[d], x: SL.dayGap(d, days[0]) }));
   const avg = last ? SL.bwAverage(state.bw, last) : null, recent = days.slice().reverse();
-  return `<div class="card"><div class="row"><h2>Bodyweight</h2><span class="small muted">${last ? `latest ${state.bw[last]} · 7-day avg ${avg} lb` : ''}</span></div>
+  return `<div class="card"><div class="row"><h2>Bodyweight</h2><span class="small muted">${last ? `latest ${state.bw[last]} · 7-day avg ${avg} ${U()}` : ''}</span></div>
     <div class="row" style="margin-top:12px;gap:8px">
-      <input type="number" inputmode="decimal" step="0.1" id="bwVal" aria-label="Weight in pounds" placeholder="${lastBW() || 'lb'}" style="width:92px">
+      <input type="number" inputmode="decimal" step="0.1" id="bwVal" aria-label="Bodyweight today" placeholder="${lastBW() || U()}" style="width:92px">
       <input type="date" id="bwDate" aria-label="Date" class="ynote" style="margin:0;flex:1;min-width:0" value="${today}" max="${today}">
       <button class="btn sm" onclick="logBW()">Log</button></div>
     ${pts.length < 2 ? '<div class="muted small" style="padding:16px 0 4px">Log at least 2 days to see a chart.</div>' : chart(pts, '#35c26b')}
     ${recent.length ? `<ul class="list">${(bwAll ? recent : recent.slice(0, 5)).map((d) => `<li class="row small"><span>${yDate(d)}</span>
-      <span><b>${state.bw[d]} lb</b> <button class="btn sm ghost" style="margin-left:8px" aria-label="Delete ${yDate(d)}" onclick="delBW('${d}')">✕</button></span></li>`).join('')}</ul>` : ''}
+      <span><b>${state.bw[d]} ${U()}</b> <button class="btn sm ghost" style="margin-left:8px" aria-label="Delete ${yDate(d)}" onclick="delBW('${d}')">✕</button></span></li>`).join('')}</ul>` : ''}
     ${recent.length > 5 ? `<button class="btn sm ghost" style="margin-top:8px" onclick="bwAll=!bwAll;render()">${bwAll ? 'Show fewer' : 'Show all'}</button>` : ''}
   </div>`;
 }
 
+const openSecs = new Set();
+function openSection(id) { tab = 'settings'; openSecs.add(id); render(); const e = $('#sec-' + id); if (e) e.scrollIntoView(); }
+function sec(id, title, html) { return `<details class="card" id="sec-${id}" ${openSecs.has(id) ? 'open' : ''} ontoggle="openSecs[this.open?'add':'delete']('${id}')"><summary><h2>${title}</h2></summary><div style="margin-top:12px">${html}</div></details>`; }
 function viewSettings() {
-  const st = state.settings;
-  return `
-  <div class="card">
-    <h3 style="margin-top:0">Next working weights (lb)</h3>
-    ${Object.keys(SL.LIFTS).map((id) => `<label class="field"><span>${SL.LIFTS[id].name}</span>
-      <input type="number" inputmode="decimal" step="5" value="${state.weights[id]}" onchange="setWeight('${id}', this.value)"></label>`).join('')}
-    <label class="field"><span>Next workout</span>
-      <button class="btn sm ghost" onclick="state.next = state.next === 'A' ? 'B' : 'A'; save(); render()">${state.next} (tap to switch)</button></label>
-  </div>
-  <div class="card">
-    <h3 style="margin-top:0">Program</h3>
-    <div class="row" style="justify-content:flex-start;gap:8px">${[3, 5].map((n) => `<button class="btn sm ${SL.setsFor(state, 'squat') === n ? '' : 'ghost'}" onclick="setSetting('sets',${n});render()">${n}×5</button>`).join('')}</div>
-    <p class="small muted" style="margin:10px 0 0">Deadlift stays 1×5. Your weights don't change.${state.current ? ' The workout in progress keeps its sets.' : ''}</p>
-  </div>
-  <div class="card">
-    <h3 style="margin-top:0">Schedule</h3>
-    <div class="row" style="justify-content:flex-start;gap:8px">
-      <button class="btn sm ${sameDays(SL.PRESETS[2]) ? '' : 'ghost'}" onclick="setDays(SL.PRESETS[2])">2×/week</button>
-      <button class="btn sm ${sameDays(SL.PRESETS[3]) ? '' : 'ghost'}" onclick="setDays(SL.PRESETS[3])">3×/week</button>
-    </div>
-    <label class="field" style="margin-top:8px"><span>Start date (lifting and yoga)</span><input class="ynote" style="width:auto;margin:0" type="date" value="${esc(st.start)}" onchange="if(this.value){setSetting('start',this.value);render()}"></label>
-    <p class="small muted" style="margin:10px 0 6px">Training days (tap to change)</p>
-    <div class="warm" style="margin-top:0">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button class="chip ${st.days.includes(d) ? 'on' : ''}" onclick="toggleDay(${d})">${SL.DAY_NAMES[d]}</button>`).join('')}</div>
-    <p class="small muted" style="margin-bottom:0">${st.days.length}×/week. Workouts still alternate A/B. Missing a day just pushes the next one back.</p>
-  </div>
-  ${viewYogaSettings()}
-  <div class="card">
-    <h3 style="margin-top:0">Rest timer (seconds)</h3>
-    <label class="field"><span>After a completed set</span><input type="number" value="${st.restSuccess}" onchange="setSetting('restSuccess', +this.value)"></label>
-    <label class="field"><span>After a missed set</span><input type="number" value="${st.restFail}" onchange="setSetting('restFail', +this.value)"></label>
-    <label class="field"><span>Sound when rest is up</span><input type="checkbox" ${st.sound ? 'checked' : ''} onchange="setSetting('sound', this.checked)"></label>
-    <label class="field"><span>Vibrate (Android)</span><input type="checkbox" ${st.vibrate ? 'checked' : ''} onchange="setSetting('vibrate', this.checked)"></label>
-  </div>
-  <div class="card">
-    <h3 style="margin-top:0">Tabs</h3>
-    ${Object.keys(SL.TABS).map((t) => `<label class="field"><span>${SL.TABS[t]}</span><input type="checkbox" ${st.hide.includes(t) ? '' : 'checked'} onchange="toggleTab('${t}')"></label>`).join('')}
-    <p class="small muted" style="margin-bottom:0">Turning a tab off hides it and keeps its data. With Workout off, yoga stops planning around lifting days.</p>
-  </div>
-  <div class="card">
-    <h3 style="margin-top:0">Daily reminder</h3>
-    <label class="field"><span>Time</span><input class="txt" style="width:auto" type="time" value="${esc(st.remindAt)}" onchange="if(this.value)setSetting('remindAt',this.value)"></label>
-    <div class="row" style="justify-content:flex-start;margin-top:12px;gap:8px"><button class="btn sm" onclick="window.open(SL.reminder(state,new Date(),APP_URL).google,'_blank','noopener')">Google Calendar</button>
-      <button class="btn sm ghost" onclick="reminderFile()">Other calendar</button></div>
-    <p class="small muted" style="margin-bottom:0">Adds a repeating event to your phone's calendar, which sends the alert. To change or stop it, edit the event there.</p>
-  </div>
-  <div class="card">
-    <h3 style="margin-top:0">Backup</h3>
-    <p class="small muted">Data lives on this phone only. Last backup: ${st0().lastExport ? yDate(st0().lastExport) : 'never'}.</p>
-    <div class="row"><button class="btn sm ghost" onclick="exportData()">Export</button>
-      <label class="btn sm ghost" style="text-align:center">Import<input type="file" accept="application/json" hidden onchange="importData(this.files[0])"></label>
-      <button class="btn sm ghost" style="color:var(--accent)" onclick="resetAll()">Reset all</button></div>
-  </div>`;
+  const st = state.settings, eq = st.eq, P = state.program;
+  const chips = (list, on, fn) => `<div class="warm" style="margin-top:0">${list.map(([v, label]) => `<button class="chip ${on(v) ? 'on' : ''}" aria-pressed="${!!on(v)}" onclick="${fn(v)}">${label}</button>`).join('')}</div>`;
+  const note = (t) => `<p class="small muted" style="margin:14px 0 6px">${t}</p>`;
+  return sec('program', 'Program', `<div class="row"><div><b>${esc(P.name)}</b><div class="small muted">${P.days.map((d) => esc(d.name)).join(' → ')}</div></div><button class="btn sm" onclick="editProgram()">Edit</button></div>
+      ${note('Or start from one of these. You can change anything before saving.')}
+      <ul class="list">${Object.keys(SL.TEMPLATES).map((k) => `<li class="row"><span><b>${SL.TEMPLATES[k].name}</b><br><span class="small muted">${SL.TEMPLATES[k].about}</span></span><button class="btn sm ghost" onclick="editProgram('${k}')">Look</button></li>`).join('')}</ul>`)
+    + viewAI(true)
+    + sec('weights', 'Next workout and weights', `${SL.programLifts(state).map((id) => `<label class="field"><span>${esc(SL.liftName(state, id))}</span>
+      <input type="number" inputmode="decimal" step="any" value="${state.weights[id]}" onchange="setWeight('${id}', this.value)"></label>`).join('')}
+      ${note('Next workout')}${chips(P.days.map((d, i) => [i, esc(d.name)]), (i) => state.next === i, (i) => `state.next=${i};save();render()`)}`)
+    + sec('schedule', 'Schedule', `<label class="field"><span>Start date (lifting and yoga)</span><input class="ynote" style="width:auto;margin:0" type="date" value="${esc(st.start)}" onchange="if(this.value){setSetting('start',this.value);render()}"></label>
+      ${note('Training days')}${chips([1, 2, 3, 4, 5, 6, 0].map((d) => [d, SL.DAY_NAMES[d]]), (d) => st.days.includes(d), (d) => `toggleDay(${d})`)}
+      <p class="small muted" style="margin-bottom:0">${st.days.length}×/week. Missing a day just pushes the next workout back.</p>`)
+    + sec('equipment', 'Equipment', `${note('Units').replace('14px', '0')}${chips([['lb', 'Pounds'], ['kg', 'Kilos']], (u) => st.unit === u, (u) => `changeUnit('${u}')`)}
+      ${note('What you have')}${chips(SL.ITEMS.map((x, i) => [i, x]), (i) => eq.items.includes(SL.ITEMS[i]), (i) => `toggleItem(${i})`)}
+      <input class="txt" style="margin-top:10px" placeholder="Anything else, like a sled or 40 ${st.unit} vest" aria-label="Other equipment" maxlength="200" value="${esc(eq.other)}" onchange="state.settings.eq.other=this.value;save()">
+      <label class="field" style="margin-top:8px"><span>Bar weight (${st.unit})</span><input type="number" inputmode="decimal" value="${eq.bar}" onchange="const n=num(this.value,0);if(n>0&&n<200){state.settings.eq.bar=n;save()}render()"></label>
+      ${note('Pairs of each plate. Leave blank if there are plenty, 0 if there are none.')}
+      <div class="grid3">${Object.keys(eq.plates).map(Number).sort((a, b) => b - a).map((p) => `<label>${p} ${st.unit}<input type="number" inputmode="numeric" min="0" placeholder="plenty" aria-label="Pairs of ${p}" value="${eq.plates[p] ?? ''}" onchange="state.settings.eq.plates['${p}']=this.value===''?null:Math.max(0,Math.round(num(this.value,0)));save();render()"></label>`).join('')}</div>
+      ${note(`Dumbbells (${st.unit})`)}<div class="grid3">${[['min', 'Lightest'], ['max', 'Heaviest'], ['step', 'Steps of']].map(([k, t]) => `<label>${t}<input type="number" inputmode="decimal" value="${eq.db[k]}" onchange="const n=num(this.value,0);if(n>0)state.settings.eq.db.${k}=n;save();render()"></label>`).join('')}</div>`)
+    + sec('yoga', 'Yoga', viewYogaSettings())
+    + sec('tabs', 'Tabs', `${state.tabs.map((t, i) => `<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:6px">
+        <input class="txt" style="width:52px;flex:none;text-align:center;padding:10px 4px" aria-label="Icon for ${esc(t.name)}" maxlength="8" value="${esc(t.icon)}" onchange="tabSet(${i},'icon',this.value)">
+        <input class="txt" aria-label="Tab name" maxlength="14" value="${esc(t.name)}" onchange="tabSet(${i},'name',this.value)">
+        ${i ? `<button class="btn sm ghost" aria-label="Move ${esc(t.name)} up" onclick="tabUp(${i})">↑</button>` : ''}
+        ${t.id[0] === 'u' ? `<button class="btn sm ghost" aria-label="Delete ${esc(t.name)}" onclick="tabDelete(${i})">✕</button>` : ''}
+        <input type="checkbox" style="width:22px;height:22px;flex:none" aria-label="Show ${esc(t.name)}" ${t.on ? 'checked' : ''} onchange="tabSet(${i},'on',this.checked)"></div></div>`).join('')}
+      <div class="row" style="justify-content:flex-start;gap:8px;margin-top:12px"><button class="btn sm ghost" onclick="tabAdd('workouts')">Add workouts tab</button><button class="btn sm ghost" onclick="tabAdd('cardio')">Add cardio tab</button></div>
+      <p class="small muted" style="margin-bottom:0">Uncheck a tab to hide it and keep its data. If you hide the program tab, yoga stops planning around lifting days.</p>`)
+    + sec('reminder', 'Daily reminder', `<label class="field"><span>Time</span><input class="txt" style="width:auto" type="time" value="${esc(st.remindAt)}" onchange="if(this.value)setSetting('remindAt',this.value)"></label>
+      <div class="row" style="justify-content:flex-start;margin-top:12px;gap:8px"><button class="btn sm" onclick="window.open(SL.reminder(state,new Date(),APP_URL).google,'_blank','noopener')">Google Calendar</button>
+        <button class="btn sm ghost" onclick="reminderFile()">Other calendar</button></div>
+      <p class="small muted" style="margin-bottom:0">Adds a repeating event to your phone's calendar, which sends the alert. To change or stop it, edit the event there.</p>`)
+    + sec('timer', 'Rest timer', `<label class="field"><span>After a completed set (sec)</span><input type="number" value="${st.restSuccess}" onchange="setSetting('restSuccess', +this.value)"></label>
+      <label class="field"><span>After a missed set (sec)</span><input type="number" value="${st.restFail}" onchange="setSetting('restFail', +this.value)"></label>
+      <label class="field"><span>Sound when rest is up</span><input type="checkbox" ${st.sound ? 'checked' : ''} onchange="setSetting('sound', this.checked)"></label>
+      <label class="field"><span>Vibrate (Android)</span><input type="checkbox" ${st.vibrate ? 'checked' : ''} onchange="setSetting('vibrate', this.checked)"></label>`)
+    + sec('backup', 'Backup', `<p class="small muted" style="margin-top:0">Data lives on this phone only. Last backup: ${state.lastExport ? yDate(state.lastExport) : 'never'}.</p>
+      <div class="row"><button class="btn sm ghost" onclick="exportData()">Export</button>
+        <label class="btn sm ghost" style="text-align:center">Import<input type="file" accept="application/json" hidden onchange="importData(this.files[0])"></label>
+        <button class="btn sm ghost" style="color:var(--accent)" onclick="resetAll()">Reset all</button></div>`);
+}
+function toggleItem(i) { const e = state.settings.eq, x = SL.ITEMS[i]; e.items = e.items.includes(x) ? e.items.filter((y) => y !== x) : e.items.concat(x); save(); render(); }
+function changeUnit(u) {
+  if (u === state.settings.unit) return;
+  if (state.current || state.custom.current) { alert('Finish or discard the workout in progress first.'); return; }
+  if (!confirm(`Convert everything to ${u === 'kg' ? 'kilos' : 'pounds'}? Working weights get rounded to what you can load, and your plate list resets.`)) return;
+  SL.setUnit(state, u); save(); render();
+}
+function tabSet(i, k, v) { if (k === 'on' || v.trim()) state.tabs[i][k] = k === 'on' ? v : v.trim(); save(); render(); }
+function tabUp(i) { const x = state.tabs.splice(i, 1)[0]; state.tabs.splice(i - 1, 0, x); save(); render(); }
+function tabAdd(kind) { SL.addTab(state, kind, 'u' + uid()); save(); render(); }
+function tabDelete(i) {
+  const t = state.tabs[i], c = state.custom.current;
+  if (c && c.tab === t.id) { alert('Finish or discard its workout first.'); return; }
+  if (confirm(`Delete the ${t.name} tab? Its routines move to ${SL.findTab(state, 'custom').name}, and its history stays.`)) { SL.removeTab(state, t.id); save(); render(); }
 }
 
 // ---------- Actions ----------
@@ -577,14 +670,14 @@ function logBW() {
 function delBW(d) { if (confirm('Delete this weight?')) { delete state.bw[d]; save(); render(); } }
 function adjWeight(i, d) {
   const l = state.current.lifts[i];
-  l.weight = Math.max(SL.BAR, l.weight + d);
-  l.warm = SL.warmups(l.weight).map(() => false);
+  l.weight = Math.max(SL.floorFor(state, state.lifts[l.id].kind), Math.round((l.weight + d) * 100) / 100);
+  l.warm = SL.warmups(state, l.id, l.weight).map(() => false);
   save(); render();
 }
 function toggleWarm(i, j) { const w = state.current.lifts[i].warm; w[j] = !w[j]; save(); render(); }
 function tapSet(i, j) {
   unlockAudio();
-  const l = state.current.lifts[i], target = SL.LIFTS[l.id].reps;
+  const l = state.current.lifts[i], target = l.reps;
   const r = l.sets[j];
   // null -> 5 -> 4 -> 3 -> 2 -> 1 -> 0 -> null
   l.sets[j] = r === null ? target : r === 0 ? null : r - 1;
@@ -612,19 +705,17 @@ function undoLast() {
   if (!confirm('Undo the last workout and reopen it?')) return;
   const prev = JSON.parse(state._undo);
   ['next', 'weights', 'fails', 'history', 'current'].forEach((k) => { state[k] = prev[k]; }); // only the program is undone
+  state = SL.normalize(state);
   delete state._undo; state.timer = null;
   // reopen the session with the recorded reps
   save(); tab = 'today'; render();
 }
 function setWeight(id, v) { const n = parseFloat(v); if (n > 0) { state.weights[id] = n; state.fails[id] = 0; save(); } }
-function sameDays(a) { const d = state.settings.days; return d.length === a.length && a.every((x) => d.includes(x)); }
-function setDays(a) { state.settings.days = a.slice(); save(); render(); }
 function toggleDay(d) {
   const ds = state.settings.days, i = ds.indexOf(d);
   if (i >= 0) ds.splice(i, 1); else ds.push(d);
   ds.sort((a, b) => a - b); save(); render();
 }
-function toggleTab(t) { const h = state.settings.hide; setSetting('hide', h.includes(t) ? h.filter((x) => x !== t) : h.concat(t)); render(); }
 function setSetting(k, v) { state.settings[k] = v; save(); }
 const APP_URL = location.origin + location.pathname;
 function reminderFile() {
@@ -650,11 +741,12 @@ function resetAll() { if (confirm('Erase everything and start over?')) { state =
 function showSummary(notes) {
   const m = document.createElement('div'); m.className = 'modal';
   m.innerHTML = `<div class="sheet"><h2>Workout logged</h2><ul class="list" style="margin:10px 0 16px">
-    ${notes.map((n) => `<li class="row"><span>${SL.LIFTS[n.id].name}</span>${
+    ${notes.map((n) => `<li class="row"><span>${esc(n.name)}</span>${
       n.kind === 'up' ? `<span class="up">${n.from} → <b>${n.to}</b></span>` :
+      n.kind === 'same' ? '<span class="up">✓</span>' :
       n.kind === 'skip' ? '<span class="muted">Skipped</span>' :
       n.kind === 'deload' ? `<span class="dl">Deload ${n.from} → <b>${n.to}</b></span>` :
-      `<span class="rep">Repeat ${n.from} (miss ${n.fails}/3)</span>`}</li>`).join('')}
+      `<span class="rep">Repeat ${n.from} (miss ${n.fails}/${state.program.misses})</span>`}</li>`).join('')}
     </ul><button class="btn">Nice</button></div>`;
   m.querySelector('button').onclick = () => m.remove();
   document.body.appendChild(m);
@@ -702,7 +794,6 @@ $('#tSkip').onclick = stopTimer;
 $('#tPlus').onclick = () => { if (state.timer) { state.timer.end += 30000; state.timer.total += 30; state.timer.fired = false; save(); } };
 $('#tMinus').onclick = () => { if (state.timer) { state.timer.end -= 30000; save(); } };
 
-document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; render(); window.scrollTo(0, 0); }));
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (state.timer) runTimer(); loadYoga(); });
 
 if (state.timer) runTimer();
