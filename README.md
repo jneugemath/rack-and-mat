@@ -27,6 +27,16 @@ Tap a set circle to log 5 reps. Tap again to lower it to 4, 3, 2, 1, 0, then bac
 
 Finish Workout logs it and sets the next weights. The last workout can be undone from History.
 
+## Custom workouts
+
+The Custom tab holds your own routines, one-off workouts and activities. They show in History and never change the A/B program or its weights. A routine remembers the last weights you used.
+
+## Extras
+
+- **Skip a lift:** tap Skip during a workout. The weight stays put and it doesn't count as a miss.
+- **Back from a break:** after 14 days off, the app offers to drop your weights 10% or 20%.
+- **Backup reminder:** every 30 days once you have data.
+
 ## Yoga
 
 The Yoga tab plans a week of Yoga With Adriene videos. It reads your lifting days: Workout A days get short, easy hips and shoulders, Workout B days get hamstrings and back, and other days get a longer full-body session. Set days, lengths, level and video types in Settings. Single pose, meditation and bedtime videos are off unless you turn them on.

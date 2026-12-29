@@ -32,6 +32,7 @@
       history: [],
       current: null,
       settings: { restSuccess: 180, restFail: 300, sound: true, vibrate: true, days: [1, 3, 5], start: '2027-01-10' }, // start: first day for lifting and yoga
+      custom: { routines: [], log: [], current: null }, // workouts outside the program
       bw: {}, // date -> bodyweight in lb
       yoga: {
         log: {},  // date -> { done, feel, note }
@@ -94,6 +95,7 @@
     for (const lift of session.lifts) {
       const def = LIFTS[lift.id];
       const done = lift.weight;
+      if (lift.skipped) { notes.push({ id: lift.id, kind: 'skip', from: done, to: s.weights[lift.id] }); continue; }
       if (liftSucceeded(lift)) {
         s.weights[lift.id] = done + def.inc;
         s.fails[lift.id] = 0;
@@ -142,6 +144,7 @@
   function normalize(saved) {
     const d = defaultState(), st = Object.assign(defaultState(), saved), y = (saved && saved.yoga) || {};
     st.settings = Object.assign(d.settings, y.set && y.set.start ? { start: y.set.start } : {}, (saved && saved.settings) || {});
+    st.custom = Object.assign(d.custom, (saved && saved.custom) || {});
     st.yoga = { log: y.log || {}, plan: y.plan || {}, set: Object.assign(d.yoga.set, y.set || {}) };
     delete st.yoga.set.start; // moved to settings
     if (!saved || !saved.bw) { // older versions only kept bodyweight inside workouts
@@ -162,12 +165,13 @@
   const dayGap = (a, b) => Math.abs(Math.round((fromISO(a) - fromISO(b)) / 864e5));
   const SLACK = 2; // "about 10 min" allows up to 12
   // What each kind of day wants. A: squat, bench, row. B: squat, press, deadlift.
-  const WANTS = { A: ['hips', 'shoulders'], B: ['hamstrings', 'back'], rest: ['full', 'energy'] };
+  const WANTS = { A: ['hips', 'shoulders'], B: ['hamstrings', 'back'], rest: ['full', 'energy'], custom: ['hips', 'shoulders', 'back', 'hamstrings'] };
   const BAD = ['Too hard', 'Sore', "Didn't like it"];
 
   // date -> 'A' or 'B' for lifting days from today on.
   function liftTypes(state, now) {
-    const out = {}, other = state.next === 'A' ? 'B' : 'A';
+    const out = {}, other = state.next === 'A' ? 'B' : 'A', c = state.custom;
+    c.log.concat(c.current || []).forEach((w) => { if (w.kind !== 'activity') out[localISO(new Date(w.date))] = 'custom'; });
     state.history.forEach((h) => { out[localISO(new Date(h.date))] = h.type; });
     upcoming(state.settings.days, state.history, now, 30, state.settings.start).forEach((d, i) => { out[localISO(d)] = i % 2 ? other : state.next; });
     return out;
@@ -259,13 +263,54 @@
     return { now: all.filter((w) => w.start >= wk), past: all.filter((w) => w.start < wk).reverse() };
   }
 
+  // ---- Coming back from a break ----
+  const BREAK_DAYS = 14;
+  // Days since the last program workout, if it is long enough to ask about lighter weights.
+  function breakDays(state, now) {
+    const last = state.history[state.history.length - 1];
+    if (!last || state.current || state.breakSeen === last.date) return 0;
+    const g = dayGap(localISO(now), localISO(new Date(last.date)));
+    return g >= BREAK_DAYS ? g : 0;
+  }
+  // pct 0 keeps the weights. Either way it won't ask again about this break.
+  function endBreak(state, pct) {
+    state.breakSeen = state.history[state.history.length - 1].date;
+    if (!pct) return;
+    for (const id in state.weights) {
+      state.weights[id] = Math.min(state.weights[id], Math.max(BAR, round5(state.weights[id] * (1 - pct / 100))));
+      state.fails[id] = 0;
+    }
+  }
+
+  // ---- Backup reminder ---- every 30 days once there is data, 7 days after "Later".
+  function backupDue(state, now) {
+    const t = localISO(now), has = state.history.length || state.custom.log.length || Object.keys(state.bw).length || Object.keys(state.yoga.log).length;
+    if (!has) return false;
+    if (!state.dataSince) state.dataSince = t;
+    if (state.backupLater && t < state.backupLater) return false;
+    return t >= addDays(state.lastExport || state.dataSince, 30);
+  }
+
+  // ---- Custom workouts ----
+  const customSet = (e) => ({ name: e.name, reps: e.reps, weight: e.weight, sets: Array(e.sets).fill(null) });
+  function startCustom(state, routine, dateISO) {
+    state.custom.current = { kind: 'workout', date: dateISO, name: routine ? routine.name : 'Custom workout', routine: routine ? routine.id : null, ex: routine ? routine.ex.map(customSet) : [] };
+  }
+  // Logs it. The routine remembers the weights used. Never touches the A/B program.
+  function finishCustom(state) {
+    const c = state.custom, w = c.current, r = c.routines.find((x) => x.id === w.routine);
+    if (r) w.ex.forEach((e) => { const m = r.ex.find((x) => x.name === e.name); if (m) m.weight = e.weight; });
+    w.ex.forEach((e) => { e.sets = e.sets.map((x) => x ?? 0); });
+    c.log.push(w); c.current = null;
+  }
+
   // Average of the bodyweights logged in the 7 days ending on a date.
   function bwAverage(bw, date) {
     const from = addDays(date, -6), v = Object.keys(bw).filter((d) => d >= from && d <= date).map((d) => bw[d]);
     return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10 : null;
   }
 
-  const api = { bwAverage, addDays, dayGap, normalize, localISO, fillYoga, swapYoga, spreadDays, yogaWeeks, DAY_NAMES, PRESETS, upcoming, sameDay, BAR, LIFTS, WORKOUTS, round5, defaultState, warmups, plates, newSession, liftSucceeded, finishSession };
+  const api = { breakDays, endBreak, backupDue, startCustom, finishCustom, customSet, bwAverage, addDays, dayGap, normalize, localISO, fillYoga, swapYoga, spreadDays, yogaWeeks, DAY_NAMES, PRESETS, upcoming, sameDay, BAR, LIFTS, WORKOUTS, round5, defaultState, warmups, plates, newSession, liftSucceeded, finishSession };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SL = api;
 })(this);

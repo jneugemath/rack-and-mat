@@ -52,7 +52,7 @@
   .list { padding: 0; margin: 0; }
   nav { position: fixed; bottom: 0; left: 0; right: 0; background: #0c0e11; border-top: 1px solid var(--line);
     display: flex; padding-bottom: env(safe-area-inset-bottom); z-index: 10; }
-  nav button { flex: 1; padding: 12px 0 10px; background: none; color: var(--muted); font-size: 13px; font-weight: 600; }
+  nav button { flex: 1; min-width: 0; padding: 12px 0 10px; background: none; color: var(--muted); font-size: 12px; font-weight: 600; }
   nav button.on { color: var(--text); }
   nav button span { display: block; font-size: 20px; line-height: 1.1; }
   #timer { position: fixed; left: 10px; right: 10px; bottom: calc(66px + env(safe-area-inset-bottom)); max-width: 540px; margin: 0 auto;
@@ -76,6 +76,11 @@
   .ycheck { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--card2); border: 2px solid var(--line); font-size: 20px; font-weight: 800; color: transparent; }
   .ycheck.on { background: var(--good); border-color: var(--good); color: #08240f; }
   .ynote { width: 100%; margin-top: 10px; background: var(--card2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; }
+  .txt { background: var(--card2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; width: 100%; min-width: 0; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .grid3 label { font-size: 12px; color: var(--muted); }
+  .grid3 input[type=number] { width: 100%; margin-top: 2px; }
+  .skipped { opacity: .55; }
   summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
   .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; z-index: 20; }
   .modal .sheet { background: var(--card); width: 100%; max-width: 560px; margin: 0 auto; border-radius: 18px 18px 0 0;
@@ -104,15 +109,16 @@
 
 <nav>
   <button data-tab="today" class="on"><span>🏋️</span>Workout</button>
+  <button data-tab="custom"><span>💪</span>Custom</button>
   <button data-tab="yoga"><span>🧘</span>Yoga</button>
   <button data-tab="history"><span>📅</span>History</button>
   <button data-tab="progress"><span>📈</span>Progress</button>
   <button data-tab="settings"><span>⚙️</span>Settings</button>
 </nav>
 
-<script src="logic.js?v=7"></script>
+<script src="logic.js?v=8"></script>
 <script>
-if (!SL.bwAverage && !sessionStorage.getItem('sl-reloaded')) {
+if (!SL.finishCustom && !sessionStorage.getItem('sl-reloaded')) {
   sessionStorage.setItem('sl-reloaded', '1');
   location.reload();
 }
@@ -158,9 +164,11 @@ function renderInner() {
   if (yoga && SL.fillYoga(state, yoga, new Date())) save();
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   $('#hdrSub').textContent = state.current ? 'Workout ' + state.current.type + ' in progress' : 'Next: Workout ' + state.next + nextWhen();
+  if (tab === 'custom') $('#hdrSub').textContent = state.custom.current ? 'In progress' : 'Your own workouts';
   if (tab === 'yoga') $('#hdrSub').textContent = 'Yoga With Adriene';
   const v = $('#view');
   if (tab === 'today') v.innerHTML = state.current ? viewSession() : viewNext();
+  if (tab === 'custom') v.innerHTML = viewCustom();
   if (tab === 'yoga') v.innerHTML = viewYoga();
   if (tab === 'history') v.innerHTML = viewHistory();
   if (tab === 'progress') v.innerHTML = viewProgress();
@@ -177,7 +185,7 @@ function viewNext() {
   const isToday = up.length && SL.sameDay(up[0], new Date());
   const ids = SL.WORKOUTS[state.next];
   const bw = lastBW();
-  return `
+  return viewNotices() + `
   <div class="card">
     <div class="row"><h2>Workout ${state.next}</h2><span class="muted small">${up.length ? (isToday ? '<b class="up">Today</b>' : schedText(up[0])) : state.history.length + ' done'}</span></div>
     <ul class="list" style="margin-top:8px">
@@ -194,6 +202,125 @@ function viewNext() {
     A: Squat · Bench · Pendlay Row &nbsp;|&nbsp; B: Squat · Overhead Press · Deadlift (1×5).<br>
     Hit all reps and the lift goes up next time (+5, deadlift +10). Miss and you repeat the weight. Miss the same weight 3 workouts in a row and it drops 10%.
   </div>`;
+}
+
+const st0 = () => state;
+function viewNotices() {
+  let out = '';
+  const gap = SL.breakDays(state, new Date());
+  if (gap) out += `<div class="card"><h2>Welcome back</h2>
+    <p class="small muted" style="margin:6px 0 10px">It's been ${gap} days since your last workout. Start a little lighter?</p>
+    <div class="row"><button class="btn sm ${gap < 28 ? '' : 'ghost'}" onclick="takeBreak(10)">Drop 10%</button>
+    <button class="btn sm ${gap < 28 ? 'ghost' : ''}" onclick="takeBreak(20)">Drop 20%</button>
+    <button class="btn sm ghost" onclick="takeBreak(0)">Keep weights</button></div></div>`;
+  if (SL.backupDue(state, new Date())) out += `<div class="card"><h2>Time for a backup</h2>
+    <p class="small muted" style="margin:6px 0 10px">Your history is only on this phone. Save a copy somewhere safe.</p>
+    <div class="row" style="justify-content:flex-start"><button class="btn sm" onclick="exportData()">Export now</button>
+    <button class="btn sm ghost" onclick="state.backupLater=SL.addDays(SL.localISO(new Date()),7);save();render()">Later</button></div></div>`;
+  return out;
+}
+function takeBreak(p) { SL.endBreak(state, p); save(); render(); }
+
+// ---------- Custom workouts ----------
+let draft = null; // routine being edited
+const wText = (w) => (w ? w + ' lb' : 'bodyweight');
+const num = (v, d) => { const n = parseFloat(v); return n >= 0 ? n : d; };
+function customCard(c, ci) {
+  return `<div class="card"><div class="row"><b>${fmtDate(c.date)} · ${esc(c.name)}</b>
+      <span class="muted small">${c.kind === 'activity' ? esc(c.min) + ' min' : 'Custom'}</span></div>
+    ${c.kind === 'activity' ? '' : `<ul class="list" style="margin-top:6px">${c.ex.map((e) => `<li class="row small"><span>${esc(e.name)}</span><span><b>${wText(e.weight)}</b> · ${e.sets.join('/')}</span></li>`).join('')}</ul>`}
+    <button class="btn sm ghost" style="margin-top:8px" onclick="delCustom(${ci})">Delete</button></div>`;
+}
+function delCustom(ci) { if (confirm('Delete this from History?')) { state.custom.log.splice(ci, 1); save(); render(); } }
+
+function exForm(btn) {
+  return `<input class="txt" id="exName" placeholder="Exercise, like Dumbbell curl" aria-label="Exercise name" maxlength="60">
+    <div class="grid3" style="margin:8px 0 10px"><label>Sets<input type="number" inputmode="numeric" id="exSets" value="3" min="1" max="20"></label>
+      <label>Reps<input type="number" inputmode="numeric" id="exReps" value="10" min="1" max="999"></label>
+      <label>Weight (lb)<input type="number" inputmode="decimal" id="exWeight" placeholder="none"></label></div>
+    <button class="btn sm ghost" onclick="${btn}">Add exercise</button>`;
+}
+function readEx() {
+  const name = $('#exName').value.trim();
+  if (!name) { alert('Give the exercise a name.'); return null; }
+  return { name, sets: Math.min(20, Math.max(1, Math.round(num($('#exSets').value, 3)))), reps: Math.min(999, Math.max(1, Math.round(num($('#exReps').value, 10)))), weight: num($('#exWeight').value, 0) };
+}
+function viewCustom() {
+  const c = state.custom;
+  if (c.current) return viewCustomSession(c.current);
+  if (draft) return viewDraft();
+  return `${c.routines.map((r, i) => `<div class="card"><div class="row"><h2>${esc(r.name)}</h2><button class="btn sm ghost" onclick="editRoutine(${i})">Edit</button></div>
+      <ul class="list" style="margin:8px 0 12px">${r.ex.map((e) => `<li class="row small"><span>${esc(e.name)}</span><span><b>${e.sets}×${e.reps}</b> ${wText(e.weight)}</span></li>`).join('')}</ul>
+      <button class="btn" onclick="beginCustom(${i})">Start</button></div>`).join('')}
+    ${c.routines.length ? '' : '<div class="card muted small">Save a routine you can repeat, or start a one-off workout. Nothing here changes your A/B program or its weights.</div>'}
+    <button class="btn ghost" onclick="draft={name:'',ex:[]};render()">New routine</button>
+    <button class="btn ghost" style="margin-top:10px" onclick="beginCustom(-1)">One-off workout</button>
+    <div class="card"><h3 style="margin-top:0">Log an activity</h3>
+      <input class="txt" id="actName" placeholder="Walk, bike, swim..." aria-label="Activity" maxlength="60">
+      <div class="row" style="margin-top:8px;gap:8px"><input type="number" inputmode="numeric" id="actMin" placeholder="min" aria-label="Minutes" style="width:84px">
+        <input type="date" id="actDate" aria-label="Date" class="txt" style="flex:1" value="${SL.localISO(new Date())}" max="${SL.localISO(new Date())}">
+        <button class="btn sm" onclick="logActivity()">Log</button></div></div>`;
+}
+function viewDraft() {
+  return `<div class="card"><h3 style="margin-top:0">${draft.id ? 'Edit routine' : 'New routine'}</h3>
+      <input class="txt" placeholder="Name, like Hotel gym" aria-label="Routine name" maxlength="60" value="${esc(draft.name)}" oninput="draft.name=this.value">
+      ${draft.ex.map((e, i) => `<div style="margin-top:14px"><div class="row"><input class="txt" aria-label="Exercise name" maxlength="60" value="${esc(e.name)}" oninput="draft.ex[${i}].name=this.value">
+        <button class="btn sm ghost" aria-label="Remove ${esc(e.name)}" onclick="draft.ex.splice(${i},1);render()">✕</button></div>
+        <div class="grid3" style="margin-top:6px">${[['sets', 'Sets', 1, 20], ['reps', 'Reps', 1, 999], ['weight', 'Weight (lb)', 0, 9999]].map(([k, t, lo, hi]) => `<label>${t}<input type="number" inputmode="decimal" value="${e[k]}" onchange="draft.ex[${i}].${k}=Math.min(${hi},Math.max(${lo},${k === 'weight' ? '' : 'Math.round'}(num(this.value,${lo}))));this.value=draft.ex[${i}].${k}"></label>`).join('')}</div></div>`).join('')}</div>
+    <div class="card">${exForm('addDraftEx()')}</div>
+    <button class="btn" onclick="saveRoutine()">Save routine</button>
+    <button class="btn ghost" style="margin-top:10px" onclick="draft=null;render()">Cancel</button>
+    ${draft.id ? '<button class="btn ghost" style="margin-top:10px;color:var(--accent)" onclick="delRoutine()">Delete routine</button>' : ''}`;
+}
+function viewCustomSession(w) {
+  return `<div class="card"><h2>${esc(w.name)}</h2><div class="muted small">${fmtDate(w.date)}</div></div>
+    ${w.ex.map((e, i) => `<div class="card"><div class="row"><div style="min-width:0"><h2>${esc(e.name)}</h2><div class="muted small">${e.sets.length}×${e.reps}</div></div>
+        <div class="row" style="gap:6px"><button class="pm" aria-label="Less weight" onclick="customWeight(${i},-5)">−</button><div class="weight" style="font-size:18px">${wText(e.weight)}</div><button class="pm" aria-label="More weight" onclick="customWeight(${i},5)">+</button></div></div>
+      <div class="sets" style="flex-wrap:wrap">${e.sets.map((r, j) => `<button class="set ${r === null ? '' : r >= e.reps ? 'done' : 'miss'}" onclick="customTap(${i},${j})">${r === null ? e.reps : r}</button>`).join('')}</div></div>`).join('')}
+    <details class="card" ${w.ex.length ? '' : 'open'}><summary>Add an exercise</summary><div style="margin-top:8px">${exForm('addSessionEx()')}</div></details>
+    <button class="btn" onclick="finishCustomWorkout()">Finish workout</button>
+    ${w.routine || !w.ex.length ? '' : '<button class="btn ghost" style="margin-top:10px" onclick="saveAsRoutine()">Save as a routine</button>'}
+    <button class="btn ghost" style="margin-top:10px" onclick="if(confirm('Discard this workout?')){state.custom.current=null;stopTimer();render()}">Discard</button>`;
+}
+function beginCustom(i) { unlockAudio(); SL.startCustom(state, state.custom.routines[i] || null, new Date().toISOString()); save(); render(); window.scrollTo(0, 0); }
+function editRoutine(i) { draft = JSON.parse(JSON.stringify(state.custom.routines[i])); render(); window.scrollTo(0, 0); }
+function addDraftEx() { const e = readEx(); if (e) { draft.ex.push(e); render(); } }
+function addSessionEx() { const e = readEx(); if (e) { state.custom.current.ex.push(SL.customSet(e)); save(); render(); } }
+function saveRoutine() {
+  draft.name = draft.name.trim();
+  if ($('#exName').value.trim()) draft.ex.push(readEx()); // typed but not added yet
+  if (!draft.name || !draft.ex.length || draft.ex.some((e) => !e.name.trim())) { alert('A routine needs a name and at least one named exercise.'); render(); return; }
+  const rs = state.custom.routines, i = rs.findIndex((r) => r.id === draft.id);
+  if (i >= 0) rs[i] = draft; else rs.push(Object.assign(draft, { id: Date.now() }));
+  draft = null; save(); render(); window.scrollTo(0, 0);
+}
+function delRoutine() { if (confirm('Delete this routine? Past workouts stay in History.')) { state.custom.routines = state.custom.routines.filter((r) => r.id !== draft.id); draft = null; save(); render(); } }
+function saveAsRoutine() {
+  const w = state.custom.current, name = (prompt('Name this routine:', '') || '').trim(); if (!name) return;
+  const id = Date.now();
+  state.custom.routines.push({ id, name, ex: w.ex.map((e) => ({ name: e.name, sets: e.sets.length, reps: e.reps, weight: e.weight })) });
+  w.routine = id; w.name = name; save(); render();
+}
+function customWeight(i, d) { const e = state.custom.current.ex[i]; e.weight = Math.max(0, e.weight + d); save(); render(); }
+function customTap(i, j) {
+  unlockAudio();
+  const w = state.custom.current, e = w.ex[i], r = e.sets[j];
+  e.sets[j] = r === null ? e.reps : r === 0 ? null : r - 1;
+  save(); render();
+  if (e.sets[j] === null) return;
+  if (w.ex.every((x) => x.sets.every((y) => y !== null))) stopTimer(); else startTimer(state.settings.restSuccess, 'Rest');
+}
+function finishCustomWorkout() {
+  const w = state.custom.current;
+  if (!w.ex.length) { alert('Add an exercise first, or discard this workout.'); return; }
+  if (w.ex.some((e) => e.sets.some((r) => r === null)) && !confirm('Some sets are not marked. Finish anyway?')) return;
+  SL.finishCustom(state); save(); stopTimer(); tab = 'history'; render(); window.scrollTo(0, 0);
+}
+function logActivity() {
+  const name = $('#actName').value.trim(), min = Math.round(num($('#actMin').value, 0)), d = $('#actDate').value;
+  if (!name || !min || !d) { alert('Enter an activity, minutes and a date.'); return; }
+  state.custom.log.push({ kind: 'activity', date: new Date(d + 'T12:00:00').toISOString(), name, min });
+  save(); tab = 'history'; render();
 }
 
 function viewSession() {
@@ -215,6 +342,8 @@ function viewSession() {
 function liftCard(l, i) {
   const def = SL.LIFTS[l.id];
   const wu = SL.warmups(l.weight);
+  if (l.skipped) return `<div class="card row skipped"><div><h2>${def.name}</h2><div class="muted small">Skipped today. Weight stays at ${state.weights[l.id]} lb.</div></div>
+    <button class="btn sm ghost" onclick="skipLift(${i})">Undo skip</button></div>`;
   return `
   <div class="card">
     <div class="row">
@@ -229,7 +358,8 @@ function liftCard(l, i) {
     ${wu.length ? `<div class="warm">${wu.map((w, j) => `<button class="chip ${l.warm[j] ? 'on' : ''}" onclick="toggleWarm(${i},${j})">
       ${Math.round(w.pct * 100)}% · 5×${w.weight}${w.weight === SL.BAR ? ' (bar)' : ''}</button>`).join('')}</div>` : `<div class="warm"><span class="chip">No warmups needed at this weight</span></div>`}
     <div class="sets">${l.sets.map((r, j) => `<button class="set ${r === null ? '' : r >= def.reps ? 'done' : 'miss'}"
-      onclick="tapSet(${i},${j})">${r === null ? def.reps : r}</button>`).join('')}</div>
+      onclick="tapSet(${i},${j})">${r === null ? def.reps : r}</button>`).join('')}
+      <button class="btn sm ghost" style="margin-left:auto" onclick="skipLift(${i})">Skip</button></div>
   </div>`;
 }
 
@@ -247,7 +377,7 @@ function yogaDone(date) { yogaSet(date, { done: !yLog(date).done }); render(); }
 function yogaFeel(date, i) { const f = YOGA_FEELS[i]; yogaSet(date, yLog(date).feel === f ? { feel: null } : { feel: f, done: true }); render(); }
 const yUrl = (d) => 'https://www.youtube.com/watch?v=' + encodeURIComponent(d.id);
 const yDate = (date) => fmtDate(date + 'T12:00:00');
-const yTag = (d) => (d.ctx === 'rest' ? '' : ` <span class="tag">Workout ${esc(d.ctx)}</span>`);
+const yTag = (d) => (d.ctx === 'rest' ? '' : ` <span class="tag">${d.ctx === 'custom' ? 'Custom workout' : 'Workout ' + esc(d.ctx)}</span>`);
 function yogaSwap(date) { if (!SL.swapYoga(state, yoga, date)) alert('Nothing else fits. Try a longer length or more video types in Settings.'); save(); render(); }
 
 function yogaRow(d) {
@@ -302,15 +432,16 @@ function viewYogaSettings() {
 }
 
 function viewHistory() {
-  if (!state.history.length) return `<div class="card muted">No workouts yet.</div>`;
-  return state.history.map((h, idx) => ({ h, idx })).reverse().map(({ h, idx }) => `
+  const all = state.history.map((h, idx) => ({ h, idx, d: h.date })).concat(state.custom.log.map((c, ci) => ({ c, ci, d: c.date })));
+  if (!all.length) return `<div class="card muted">No workouts yet.</div>`;
+  return all.sort((a, b) => new Date(b.d) - new Date(a.d)).map(({ h, idx, c, ci }) => c ? customCard(c, ci) : `
     <div class="card">
       <div class="row"><b>${fmtDate(h.date)} · ${h.type}</b>
         <span class="muted small">${h.bodyweight ? h.bodyweight + ' lb BW' : ''}</span></div>
       <ul class="list" style="margin-top:6px">
         ${h.lifts.map((l) => `<li class="row small"><span>${SL.LIFTS[l.id].name}</span>
-          <span><b>${l.weight}</b> · ${l.sets.map((r) => r ?? 0).join('/')}
-          ${SL.liftSucceeded(l) ? '<span class="up">✓</span>' : '<span class="rep">✗</span>'}</span></li>`).join('')}
+          ${l.skipped ? '<span class="muted">skipped</span>' : `<span><b>${l.weight}</b> · ${l.sets.map((r) => r ?? 0).join('/')}
+          ${SL.liftSucceeded(l) ? '<span class="up">✓</span>' : '<span class="rep">✗</span>'}</span>`}</li>`).join('')}
       </ul>
       ${idx === state.history.length - 1 ? `<button class="btn sm ghost" style="margin-top:8px" onclick="undoLast()">Undo this workout</button>` : ''}
     </div>`).join('');
@@ -335,7 +466,7 @@ function viewProgress() {
   let out = '';
   for (const id in SL.LIFTS) {
     const pts = [];
-    state.history.forEach((h) => h.lifts.forEach((l) => { if (l.id === id) pts.push({ y: l.weight }); }));
+    state.history.forEach((h) => h.lifts.forEach((l) => { if (l.id === id && !l.skipped) pts.push({ y: l.weight }); }));
     const best = pts.length ? Math.max(...pts.map((p) => p.y)) : '–';
     out += `<div class="card"><div class="row"><h2>${SL.LIFTS[id].name}</h2>
       <span class="small muted">now ${state.weights[id]} · best ${best}</span></div>${chart(pts, '#e5483b')}</div>`;
@@ -391,7 +522,7 @@ function viewSettings() {
   </div>
   <div class="card">
     <h3 style="margin-top:0">Backup</h3>
-    <p class="small muted">Data lives on this phone only. Export now and then so you don't lose it.</p>
+    <p class="small muted">Data lives on this phone only. Last backup: ${st0().lastExport ? yDate(st0().lastExport) : 'never'}.</p>
     <div class="row"><button class="btn sm ghost" onclick="exportData()">Export</button>
       <label class="btn sm ghost" style="text-align:center">Import<input type="file" accept="application/json" hidden onchange="importData(this.files[0])"></label>
       <button class="btn sm ghost" style="color:var(--accent)" onclick="resetAll()">Reset all</button></div>
@@ -405,6 +536,7 @@ function startWorkout() {
   state.current.bodyweight = null;
   save(); render();
 }
+function skipLift(i) { const l = state.current.lifts[i]; l.skipped = !l.skipped; save(); render(); }
 function setBW(v) { // from the workout screen
   const w = cleanBW(v), d = SL.localISO(new Date(state.current.date));
   state.current.bodyweight = w;
@@ -433,13 +565,14 @@ function tapSet(i, j) {
   l.sets[j] = r === null ? target : r === 0 ? null : r - 1;
   save(); render();
   if (l.sets[j] === null) return;
-  const allDone = state.current.lifts.every((x) => x.sets.every((y) => y !== null));
+  const allDone = state.current.lifts.every((x) => x.skipped || x.sets.every((y) => y !== null));
   if (allDone) { stopTimer(); return; }
   startTimer(l.sets[j] >= target ? state.settings.restSuccess : state.settings.restFail, l.sets[j] >= target ? 'Rest' : 'Rest (missed reps)');
 }
 function finishWorkout() {
   const s = state.current;
-  const undone = s.lifts.some((l) => l.sets.some((r) => r === null));
+  if (s.lifts.every((l) => l.skipped)) { alert('Every lift is skipped. Discard the workout instead.'); return; }
+  const undone = s.lifts.some((l) => !l.skipped && l.sets.some((r) => r === null));
   if (undone && !confirm('Some sets are not marked. Count them as missed and finish?')) return;
   s.lifts.forEach((l) => { l.sets = l.sets.map((r) => (r === null ? 0 : r)); });
   delete state._undo;
@@ -452,9 +585,8 @@ function cancelWorkout() { if (confirm('Discard this workout?')) { state.current
 function undoLast() {
   if (!state._undo) { alert('Nothing to undo.'); return; }
   if (!confirm('Undo the last workout and reopen it?')) return;
-  const keepSettings = state.settings, keepYoga = state.yoga, keepBW = state.bw;
   const prev = JSON.parse(state._undo);
-  state = SL.normalize(Object.assign(prev, { settings: keepSettings, yoga: keepYoga, bw: keepBW }));
+  ['next', 'weights', 'fails', 'history', 'current'].forEach((k) => { state[k] = prev[k]; }); // only the program is undone
   delete state._undo; state.timer = null;
   // reopen the session with the recorded reps
   save(); tab = 'today'; render();
@@ -470,8 +602,12 @@ function toggleDay(d) {
 function setSetting(k, v) { state.settings[k] = v; save(); }
 function exportData() {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-  a.download = '3x5-backup-' + new Date().toISOString().slice(0, 10) + '.json'; a.click();
+  const name = '3x5-backup-' + SL.localISO(new Date()) + '.json', file = new File([blob], name, { type: 'application/json' });
+  const done = () => { state.lastExport = SL.localISO(new Date()); delete state.backupLater; save(); render(); };
+  const download = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); done(); };
+  // On phones the share sheet lets you save it to Files or Drive.
+  if (navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file] }).then(done, (e) => { if (e.name !== 'AbortError') download(); });
+  else download();
 }
 function importData(file) {
   if (!file) return;
@@ -484,6 +620,7 @@ function showSummary(notes) {
   m.innerHTML = `<div class="sheet"><h2>Workout logged</h2><ul class="list" style="margin:10px 0 16px">
     ${notes.map((n) => `<li class="row"><span>${SL.LIFTS[n.id].name}</span>${
       n.kind === 'up' ? `<span class="up">${n.from} → <b>${n.to}</b></span>` :
+      n.kind === 'skip' ? '<span class="muted">Skipped</span>' :
       n.kind === 'deload' ? `<span class="dl">Deload ${n.from} → <b>${n.to}</b></span>` :
       `<span class="rep">Repeat ${n.from} (miss ${n.fails}/3)</span>`}</li>`).join('')}
     </ul><button class="btn">Nice</button></div>`;
