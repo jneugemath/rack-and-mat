@@ -116,9 +116,9 @@
   <button data-tab="settings"><span>⚙️</span>Settings</button>
 </nav>
 
-<script src="logic.js?v=9"></script>
+<script src="logic.js?v=10"></script>
 <script>
-if (!SL.reminder && !sessionStorage.getItem('sl-reloaded')) {
+if (!SL.tabOn && !sessionStorage.getItem('sl-reloaded')) {
   sessionStorage.setItem('sl-reloaded', '1');
   location.reload();
 }
@@ -162,9 +162,12 @@ function hardRefresh() {
 }
 function renderInner() {
   if (yoga && SL.fillYoga(state, yoga, new Date())) save();
+  const home = Object.keys(SL.TABS).find((t) => SL.tabOn(state, t)) || 'settings';
+  if (!SL.tabOn(state, tab)) tab = home;
   $('#ttl').textContent = SL.setsFor(state, 'squat') + '×5';
-  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  document.querySelectorAll('nav button').forEach((b) => { b.classList.toggle('on', b.dataset.tab === tab); b.style.display = SL.tabOn(state, b.dataset.tab) ? '' : 'none'; });
   $('#hdrSub').textContent = state.current ? 'Workout ' + state.current.type + ' in progress' : 'Next: Workout ' + state.next + nextWhen();
+  if (!SL.tabOn(state, 'today')) $('#hdrSub').textContent = '';
   if (tab === 'custom') $('#hdrSub').textContent = state.custom.current ? 'In progress' : 'Your own workouts';
   if (tab === 'yoga') $('#hdrSub').textContent = 'Yoga With Adriene';
   const v = $('#view');
@@ -174,6 +177,7 @@ function renderInner() {
   if (tab === 'history') v.innerHTML = viewHistory();
   if (tab === 'progress') v.innerHTML = viewProgress();
   if (tab === 'settings') v.innerHTML = viewSettings();
+  if (tab === home && tab !== 'today') v.innerHTML = viewBackup() + v.innerHTML;
 }
 
 function nextWhen() {
@@ -214,11 +218,14 @@ function viewNotices() {
     <div class="row"><button class="btn sm ${gap < 28 ? '' : 'ghost'}" onclick="takeBreak(10)">Drop 10%</button>
     <button class="btn sm ${gap < 28 ? 'ghost' : ''}" onclick="takeBreak(20)">Drop 20%</button>
     <button class="btn sm ghost" onclick="takeBreak(0)">Keep weights</button></div></div>`;
-  if (SL.backupDue(state, new Date())) out += `<div class="card"><h2>Time for a backup</h2>
+  return out + viewBackup();
+}
+function viewBackup() {
+  if (!SL.backupDue(state, new Date())) return '';
+  return `<div class="card"><h2>Time for a backup</h2>
     <p class="small muted" style="margin:6px 0 10px">Your history is only on this phone. Save a copy somewhere safe.</p>
     <div class="row" style="justify-content:flex-start"><button class="btn sm" onclick="exportData()">Export now</button>
     <button class="btn sm ghost" onclick="state.backupLater=SL.addDays(SL.localISO(new Date()),7);save();render()">Later</button></div></div>`;
-  return out;
 }
 function takeBreak(p) { SL.endBreak(state, p); save(); render(); }
 
@@ -315,13 +322,13 @@ function finishCustomWorkout() {
   const w = state.custom.current;
   if (!w.ex.length) { alert('Add an exercise first, or discard this workout.'); return; }
   if (w.ex.some((e) => e.sets.some((r) => r === null)) && !confirm('Some sets are not marked. Finish anyway?')) return;
-  SL.finishCustom(state); save(); stopTimer(); tab = 'history'; render(); window.scrollTo(0, 0);
+  SL.finishCustom(state); save(); stopTimer(); if (SL.tabOn(state, 'history')) tab = 'history'; render(); window.scrollTo(0, 0);
 }
 function logActivity() {
   const name = $('#actName').value.trim(), min = Math.round(num($('#actMin').value, 0)), d = $('#actDate').value;
   if (!name || !min || !d) { alert('Enter an activity, minutes and a date.'); return; }
   state.custom.log.push({ kind: 'activity', date: new Date(d + 'T12:00:00').toISOString(), name, min });
-  save(); tab = 'history'; render();
+  save(); if (SL.tabOn(state, 'history')) tab = 'history'; render();
 }
 
 function viewSession() {
@@ -465,6 +472,7 @@ function chart(points, color) {
 function viewProgress() {
   let out = '';
   for (const id in SL.LIFTS) {
+    if (!SL.tabOn(state, 'today') && !state.history.length) break;
     const pts = [];
     state.history.forEach((h) => h.lifts.forEach((l) => { if (l.id === id && !l.skipped) pts.push({ y: l.weight }); }));
     const best = pts.length ? Math.max(...pts.map((p) => p.y)) : '–';
@@ -524,6 +532,11 @@ function viewSettings() {
     <label class="field"><span>After a missed set</span><input type="number" value="${st.restFail}" onchange="setSetting('restFail', +this.value)"></label>
     <label class="field"><span>Sound when rest is up</span><input type="checkbox" ${st.sound ? 'checked' : ''} onchange="setSetting('sound', this.checked)"></label>
     <label class="field"><span>Vibrate (Android)</span><input type="checkbox" ${st.vibrate ? 'checked' : ''} onchange="setSetting('vibrate', this.checked)"></label>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Tabs</h3>
+    ${Object.keys(SL.TABS).map((t) => `<label class="field"><span>${SL.TABS[t]}</span><input type="checkbox" ${st.hide.includes(t) ? '' : 'checked'} onchange="toggleTab('${t}')"></label>`).join('')}
+    <p class="small muted" style="margin-bottom:0">Turning a tab off hides it and keeps its data. With Workout off, yoga stops planning around lifting days.</p>
   </div>
   <div class="card">
     <h3 style="margin-top:0">Daily reminder</h3>
@@ -611,6 +624,7 @@ function toggleDay(d) {
   if (i >= 0) ds.splice(i, 1); else ds.push(d);
   ds.sort((a, b) => a - b); save(); render();
 }
+function toggleTab(t) { const h = state.settings.hide; setSetting('hide', h.includes(t) ? h.filter((x) => x !== t) : h.concat(t)); render(); }
 function setSetting(k, v) { state.settings[k] = v; save(); }
 const APP_URL = location.origin + location.pathname;
 function reminderFile() {

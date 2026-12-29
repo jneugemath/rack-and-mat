@@ -31,7 +31,7 @@
       fails,
       history: [],
       current: null,
-      settings: { restSuccess: 180, restFail: 300, sound: true, vibrate: true, days: [1, 3, 5], sets: 3, remindAt: '09:00', start: '2027-01-10' }, // start: first day for lifting and yoga
+      settings: { restSuccess: 180, restFail: 300, sound: true, vibrate: true, days: [1, 3, 5], sets: 3, hide: [], remindAt: '09:00', start: '2027-01-10' }, // start: first day for lifting and yoga
       custom: { routines: [], log: [], current: null }, // workouts outside the program
       bw: {}, // date -> bodyweight in lb
       yoga: {
@@ -171,12 +171,17 @@
   const WANTS = { A: ['hips', 'shoulders'], B: ['hamstrings', 'back'], rest: ['full', 'energy'], custom: ['hips', 'shoulders', 'back', 'hamstrings'] };
   const BAD = ['Too hard', 'Sore', "Didn't like it"];
 
+  // Tabs can be turned off in settings. One with a workout in progress stays until it is finished.
+  const TABS = { today: 'Workout', custom: 'Custom', yoga: 'Yoga', history: 'History', progress: 'Progress' };
+  const tabOn = (state, t) => !(t in TABS) || !state.settings.hide.includes(t) || (t === 'today' && !!state.current) || (t === 'custom' && !!state.custom.current);
+
   // date -> 'A' or 'B' for lifting days from today on.
   function liftTypes(state, now) {
     const out = {}, other = state.next === 'A' ? 'B' : 'A', c = state.custom;
     c.log.concat(c.current || []).forEach((w) => { if (w.kind !== 'activity') out[localISO(new Date(w.date))] = 'custom'; });
     state.history.forEach((h) => { out[localISO(new Date(h.date))] = h.type; });
-    upcoming(state.settings.days, state.history, now, 30, state.settings.start).forEach((d, i) => { out[localISO(d)] = i % 2 ? other : state.next; });
+    // With the Workout tab off there are no planned lifting days.
+    if (tabOn(state, 'today')) upcoming(state.settings.days, state.history, now, 30, state.settings.start).forEach((d, i) => { out[localISO(d)] = i % 2 ? other : state.next; });
     return out;
   }
 
@@ -330,7 +335,7 @@
     return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10 : null;
   }
 
-  const api = { setsFor, reminder, breakDays, endBreak, backupDue, startCustom, finishCustom, customSet, bwAverage, addDays, dayGap, normalize, localISO, fillYoga, swapYoga, spreadDays, yogaWeeks, DAY_NAMES, PRESETS, upcoming, sameDay, BAR, LIFTS, WORKOUTS, round5, defaultState, warmups, plates, newSession, liftSucceeded, finishSession };
+  const api = { TABS, tabOn, setsFor, reminder, breakDays, endBreak, backupDue, startCustom, finishCustom, customSet, bwAverage, addDays, dayGap, normalize, localISO, fillYoga, swapYoga, spreadDays, yogaWeeks, DAY_NAMES, PRESETS, upcoming, sameDay, BAR, LIFTS, WORKOUTS, round5, defaultState, warmups, plates, newSession, liftSucceeded, finishSession };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SL = api;
 })(this);

@@ -34,6 +34,7 @@ The Custom tab holds your own routines, one-off workouts and activities. They sh
 ## Extras
 
 - **3×5 or 5×5:** switch in Settings. Deadlift stays 1×5.
+- **Tabs:** turn any tab off in Settings. Its data is kept.
 - **Daily reminder:** Settings adds a repeating event to your phone's calendar at the time you pick.
 - **Skip a lift:** tap Skip during a workout. The weight stays put and it doesn't count as a miss.
 - **Back from a break:** after 14 days off, the app offers to drop your weights 10% or 20%.
