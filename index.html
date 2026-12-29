@@ -122,10 +122,10 @@
 <nav>
 </nav>
 
-<script src="exercises.js?v=12"></script>
-<script src="logic.js?v=12"></script>
+<script src="exercises.js?v=13"></script>
+<script src="logic.js?v=13"></script>
 <script>
-if (!SL.pick && !sessionStorage.getItem('sl-reloaded')) {
+if (!SL.programFrom && !sessionStorage.getItem('sl-reloaded')) {
   sessionStorage.setItem('sl-reloaded', '1');
   location.reload();
 }
@@ -183,7 +183,7 @@ function renderInner() {
   $('nav').innerHTML = shown.concat({ id: 'settings', name: 'Settings', icon: '⚙️' }).map((t) => `<button data-tab="${esc(t.id)}" class="${t.id === tab ? 'on' : ''}"><span>${esc(t.icon)}</span>${esc(t.name)}</button>`).join('');
   document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; render(); window.scrollTo(0, 0); }));
   $('#ttl').textContent = kind === 'program' ? state.program.name : cur ? cur.name : 'Settings';
-  $('#hdrSub').textContent = kind === 'program' ? (state.current ? 'In progress' : 'Next: ' + SL.dayLabel(SL.nextDay(state).name) + nextWhen()) : kind === 'yoga' ? 'Yoga With Adriene' : '';
+  $('#hdrSub').textContent = kind === 'program' ? (state.current ? 'In progress' : 'Next: ' + SL.dayLabel(SL.nextDay(state).name) + nextWhen()) : '';
   const v = $('#view');
   v.innerHTML = { program: () => (state.current ? viewSession() : viewNext()), workouts: () => viewCustom(cur), cardio: () => viewCardio(cur), yoga: viewYoga, history: viewHistory, progress: viewProgress,
     settings: () => (pdraft ? viewProgramEditor() : viewSettings()) }[kind]();
@@ -529,6 +529,22 @@ function loadYoga() {
     .then((d) => { const changed = JSON.stringify(d) !== JSON.stringify(yoga); yoga = d; yogaErr = false; if (changed && tab !== 'today') render(); })
     .catch(() => { yogaErr = true; if (!yoga && tab === 'yoga') render(); });
 }
+// programs.json is the growing list of extra programs.
+let programs = [];
+function loadPrograms() {
+  fetch('programs.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then((d) => { if (JSON.stringify(d.programs) === JSON.stringify(programs)) return; programs = d.programs; if (tab === 'settings' && !pdraft && document.activeElement === document.body) render(); }).catch(() => {});
+}
+function viewPrograms() {
+  if (!programs.length) return '';
+  const now = SL.localISO(new Date()), list = programs.map((p, i) => ({ p, i, miss: SL.missingGear(state, p) })).sort((a, b) => b.p.added.localeCompare(a.p.added));
+  return `<details style="margin-top:12px" ${openSecs.has('more') ? 'open' : ''} ontoggle="openSecs[this.open?'add':'delete']('more')"><summary>More programs (${list.length})</summary><ul class="list">${list.map(({ p, i, miss }) => `<li class="row"><span><b>${esc(p.name)}</b>${SL.dayGap(p.added, now) < 14 ? ' <span class="tag">New</span>' : ''}<br>
+    <span class="small muted">${esc(p.about)}<br>${/^https:/.test(p.source) ? `<a href="${esc(p.source)}" target="_blank" rel="noopener" style="color:inherit">${esc(p.by)}</a>` : esc(p.by)}${miss.length ? `<br><span class="rep">You'd need: ${esc(miss.join(', '))}</span>` : ''}</span></span><button class="btn sm ghost" onclick="editMore(${i})">Look</button></li>`).join('')}</ul></details>`;
+}
+function editMore(i) {
+  if (state.current) { alert('Finish or discard the workout in progress first.'); return; }
+  pdraft = SL.programFrom(state, programs[i]); render(); window.scrollTo(0, 0);
+}
 const yLog = (date) => state.yoga.log[date] || {};
 function yogaSet(date, patch) { state.yoga.log[date] = Object.assign({}, yLog(date), patch); save(); }
 function yogaDone(date) { yogaSet(date, { done: !yLog(date).done }); render(); }
@@ -541,7 +557,7 @@ function yogaSwap(date) { if (!SL.swapYoga(state, yoga, date)) alert('Nothing el
 function yogaRow(d) {
   const l = yLog(d.date), open = !l.done && !l.feel && d.date >= SL.localISO(new Date());
   return `<li class="yday"><div><div class="small muted">${yDate(d.date)} · ${esc(d.min)} min${l.feel ? ' · ' + esc(l.feel) : ''}${yTag(d)}</div>
-    <a class="ylink" href="${yUrl(d)}" target="_blank" rel="noopener">${esc(d.title)}</a></div>
+    <a class="ylink" href="${yUrl(d)}" target="_blank" rel="noopener">${esc(d.title)}</a><div class="small muted">${esc(d.by || 'Yoga With Adriene')}</div></div>
     ${open ? `<button class="btn sm ghost" aria-label="Swap, ${yDate(d.date)}" onclick="yogaSwap('${d.date}')">Swap</button>` : ''}
     <button class="ycheck ${l.done ? 'on' : ''}" aria-label="Done, ${yDate(d.date)}" aria-pressed="${!!l.done}" onclick="yogaDone('${d.date}')">✓</button></li>`;
 }
@@ -553,7 +569,7 @@ function viewYoga() {
     const d = Object.assign({ date: t }, p), l = yLog(t);
     out += `<div class="card">
       <div class="row"><span class="small"><b class="up">Today</b>${yTag(d)}</span><span class="small muted">${esc(d.min)} min</span></div>
-      <h2 style="margin-top:4px">${esc(d.title)}</h2>
+      <h2 style="margin-top:4px">${esc(d.title)}</h2><div class="small muted">${esc(d.by || 'Yoga With Adriene')}</div>
       <a class="btn" href="${yUrl(d)}" target="_blank" rel="noopener">Open video</a>
       <div class="row" style="margin-top:10px"><button class="btn ghost" onclick="yogaDone('${t}')">${l.done ? '✓ Done' : 'Mark done'}</button>
         ${l.done || l.feel ? '' : `<button class="btn ghost" onclick="yogaSwap('${t}')">Swap</button>`}</div>
@@ -658,7 +674,7 @@ function viewSettings() {
   const note = (t) => `<p class="small muted" style="margin:14px 0 6px">${t}</p>`;
   return sec('program', 'Program', `<div class="row"><div><b>${esc(P.name)}</b><div class="small muted">${P.days.map((d) => esc(d.name)).join(' → ')}</div></div><button class="btn sm" onclick="editProgram()">Edit</button></div>
       ${note('Or start from one of these. You can change anything before saving.')}
-      <ul class="list">${Object.keys(SL.TEMPLATES).map((k) => `<li class="row"><span><b>${SL.TEMPLATES[k].name}</b><br><span class="small muted">${SL.TEMPLATES[k].about}</span></span><button class="btn sm ghost" onclick="editProgram('${k}')">Look</button></li>`).join('')}</ul>`)
+      <ul class="list">${Object.keys(SL.TEMPLATES).map((k) => `<li class="row"><span><b>${SL.TEMPLATES[k].name}</b><br><span class="small muted">${SL.TEMPLATES[k].about}</span></span><button class="btn sm ghost" onclick="editProgram('${k}')">Look</button></li>`).join('')}</ul>${viewPrograms()}`)
     + viewAI(true)
     + sec('weights', 'Next workout and weights', `${SL.programLifts(state).map((id) => `<label class="field"><span>${esc(SL.liftName(state, id))}</span>
       <input type="number" inputmode="decimal" step="any" value="${state.weights[id]}" onchange="setWeight('${id}', this.value)"></label>`).join('')}
@@ -881,11 +897,11 @@ $('#tSkip').onclick = stopTimer;
 $('#tPlus').onclick = () => { if (state.timer) { state.timer.end += 30000; state.timer.total += 30; state.timer.fired = false; save(); } };
 $('#tMinus').onclick = () => { if (state.timer) { state.timer.end -= 30000; save(); } };
 
-document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (state.timer) runTimer(); loadYoga(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (state.timer) runTimer(); loadYoga(); loadPrograms(); });
 
 if (state.timer) runTimer();
 render();
-loadYoga();
+loadYoga(); loadPrograms();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>

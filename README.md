@@ -9,6 +9,7 @@ Pick one in Settings and change anything: 3×5, StrongLifts 5×5, Starting Stren
 - **Progression:** hit every rep and the weight goes up by that exercise's increase. Miss and you repeat it. After 3 misses in a row it drops 10%. Both numbers can be changed.
 - **Schedule:** choose training days and a start date. The app goes through the program's days in order.
 - **Switching:** an exercise keeps its weight across programs, matched by name.
+- **More programs:** `programs.json` holds extra ones. One is added most Saturdays.
 - **Skip a lift:** the weight stays put and it doesn't count as a miss.
 - **Back from a break:** after 14 days off, the app offers lighter weights.
 
@@ -36,11 +37,11 @@ The app writes a request from your goal, time, equipment and working weights. It
 
 ## Yoga
 
-The Yoga tab plans a week of Yoga With Adriene videos. It reads your program: lifting days get something short and easy aimed at what you lifted, and other days get a longer full-body session. Set days, lengths, level and video types in Settings. Single pose, meditation and bedtime videos are off unless you turn them on.
+The Yoga tab plans a week of yoga videos from YouTube. It reads your program: lifting days get something short and easy aimed at what you lifted, and other days get a longer full-body session. Set days, lengths, level and video types in Settings. Single pose, meditation and bedtime videos are off unless you turn them on.
 
 A new week appears on Saturday. Done days are kept. Ratings steer later picks, and anything rated too hard, sore or didn't like it won't come back. Your plan and ratings stay on the phone.
 
-`yoga.json` is the video library. New videos are added on Saturdays.
+`yoga.json` is the video library. New videos are added on Saturdays. `by` is the channel, and Yoga With Adriene when it's left out.
 
 ## Install on your phone
 
@@ -60,4 +61,5 @@ Everything lives in the browser's local storage. Use **Settings → Export** now
 - `exercises.js` equipment and exercise lists. Run `node check-exercises.js` after changing it
 - `logic.js` program rules (progression, deloads, warmups, plates)
 - `yoga.json` yoga video library. Run `node check-yoga.js` after editing it. No `VERSION` bump needed.
+- `programs.json` extra programs. Run `node check-programs.js` after editing it. No `VERSION` bump needed.
 - `sw.js` offline cache. Bump `VERSION` after edits.

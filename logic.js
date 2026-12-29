@@ -252,6 +252,15 @@
     }));
     return p;
   }
+  // A draft from programs.json, where exercises are [name, sets, reps].
+  function programFrom(state, p) {
+    return { name: p.name, misses: 3, drop: 10, days: p.days.map((d) => ({ name: d.name, ex: d.ex.map(([name, sets, reps]) => {
+      const e = findExercise(name);
+      return Object.assign(e ? pick(state, e) : { name, kind: 'other', weight: 0, inc: 0 }, { sets, reps });
+    }) })) };
+  }
+  // Equipment a program needs that isn't on your list.
+  const missingGear = (state, p) => [...new Set(p.days.flatMap((d) => d.ex).flatMap(([name]) => ((findExercise(name) || { needs: [] }).needs).filter((any) => !any.some((x) => hasGear(state, x))).map((any) => any.join(' or '))))];
   function checkDraft(p) {
     if (!p.name.trim()) return 'Give the program a name.';
     if (!p.days.length) return 'Add at least one day.';
@@ -476,7 +485,7 @@
     });
     return best;
   }
-  const entry = (v, need, sig) => ({ id: v.id, title: v.title, min: v.min, ctx: need.ctx, wants: need.wants, key: need.key, sig });
+  const entry = (v, need, sig) => ({ id: v.id, title: v.title, by: v.by || 'Yoga With Adriene', min: v.min, ctx: need.ctx, wants: need.wants, key: need.key, sig });
 
   // Fills this week (and next week, once it is Saturday). Done days never change. Other days from
   // today on are re-picked only when their settings, lifting day or ratings change.
@@ -594,7 +603,7 @@
 
   const api = {
     BUILTIN, TEMPLATES, ITEMS, EQUIP, KINDS, BARS, BELLS, isBar, eqFor, hasGear, canDo, bump, pick, findExercise, clone, plates, closest, plateSizes, barStep, stepFor, floorFor, roundFor, defaultState, normalize, liftName, dayLabel, nextDay, programLifts,
-    warmups, newSession, liftSucceeded, finishSession, programDraft, checkDraft, setProgram, setUnit, aiPrompt, readAI,
+    warmups, newSession, liftSucceeded, finishSession, programDraft, programFrom, missingGear, checkDraft, setProgram, setUnit, aiPrompt, readAI,
     DAY_NAMES, PRESETS, upcoming, sameDay, localISO, addDays, dayGap, findTab, tabOn, addTab, removeTab, cardioWeeks, fillYoga, swapYoga, spreadDays, yogaWeeks,
     breakDays, endBreak, backupDue, reminder, startCustom, finishCustom, customSet, bwAverage,
   };

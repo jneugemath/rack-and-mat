@@ -9,6 +9,7 @@ lib.videos.forEach((v, i) => {
   if (seen.has(v.id)) e('listed twice');
   seen.add(v.id);
   if (typeof v.title !== 'string' || !v.title) e('missing title');
+  if (v.by !== undefined && (typeof v.by !== 'string' || !v.by.trim() || v.by.length > 60)) e('by must be the channel name');
   if (!Number.isInteger(v.min) || v.min < 1 || v.min > 60) e('min must be a whole number, 1 to 60');
   if (!Array.isArray(v.focus) || !v.focus.length || v.focus.some((f) => !FOCUS.includes(f))) e('focus must use: ' + FOCUS.join(', '));
   if (!TYPES.includes(v.type)) e('type must be one of: ' + TYPES.join(', '));
