@@ -31,11 +31,11 @@
       fails,
       history: [],
       current: null,
-      settings: { restSuccess: 180, restFail: 300, sound: true, vibrate: true, days: [1, 3, 5] },
+      settings: { restSuccess: 180, restFail: 300, sound: true, vibrate: true, days: [1, 3, 5], start: '2027-01-10' }, // start: first day for lifting and yoga
       yoga: {
         log: {},  // date -> { done, feel, note }
         plan: {}, // date -> { id, title, min, ctx, sig }
-        set: { start: '2027-01-10', days: [0, 1, 2, 3, 4, 5, 6], liftMin: 10, restMin: 15, level: 1, types: [] },
+        set: { days: [0, 1, 2, 3, 4, 5, 6], liftMin: 10, restMin: 15, level: 1, types: [] },
       },
     };
   }
@@ -123,12 +123,13 @@
   const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
   // Upcoming training dates. Today counts if it's a training day and nothing is logged today.
-  function upcoming(days, history, now, n) {
+  function upcoming(days, history, now, n, start) {
     const out = [];
     if (!days || !days.length) return out;
     const doneToday = history.some((h) => sameDay(new Date(h.date), now));
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     if (doneToday) d.setDate(d.getDate() + 1);
+    if (start && fromISO(start) > d) d.setTime(fromISO(start).getTime());
     for (let i = 0; out.length < n && i < 60; i++) {
       if (days.includes(d.getDay())) out.push(new Date(d));
       d.setDate(d.getDate() + 1);
@@ -139,8 +140,9 @@
   // Fill in anything missing from saved data (older versions, old backups).
   function normalize(saved) {
     const d = defaultState(), st = Object.assign(defaultState(), saved), y = (saved && saved.yoga) || {};
-    st.settings = Object.assign(d.settings, (saved && saved.settings) || {});
+    st.settings = Object.assign(d.settings, y.set && y.set.start ? { start: y.set.start } : {}, (saved && saved.settings) || {});
     st.yoga = { log: y.log || {}, plan: y.plan || {}, set: Object.assign(d.yoga.set, y.set || {}) };
+    delete st.yoga.set.start; // moved to settings
     return st;
   }
 
@@ -162,7 +164,7 @@
   function liftTypes(state, now) {
     const out = {}, other = state.next === 'A' ? 'B' : 'A';
     state.history.forEach((h) => { out[localISO(new Date(h.date))] = h.type; });
-    upcoming(state.settings.days, state.history, now, 30).forEach((d, i) => { out[localISO(d)] = i % 2 ? other : state.next; });
+    upcoming(state.settings.days, state.history, now, 30, state.settings.start).forEach((d, i) => { out[localISO(d)] = i % 2 ? other : state.next; });
     return out;
   }
 
@@ -206,7 +208,7 @@
   // today on are re-picked only when their settings, lifting day or ratings change.
   function fillYoga(state, lib, now) {
     const y = state.yoga, s = y.set, today = localISO(now), rated = yogaRatings(y), lifts = liftTypes(state, now);
-    const from = today > s.start ? today : s.start;
+    const start = state.settings.start, from = today > start ? today : start;
     const end = addDays(weekOf(from), now.getDay() === 6 && from === today ? 13 : 6);
     const before = JSON.stringify(y.plan), locked = (d) => y.log[d] && (y.log[d].done || y.log[d].feel);
     Object.keys(y.plan).forEach((d) => { if (d >= today && (d < from || d > end) && !locked(d)) delete y.plan[d]; });

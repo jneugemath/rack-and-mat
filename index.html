@@ -110,7 +110,7 @@
   <button data-tab="settings"><span>⚙️</span>Settings</button>
 </nav>
 
-<script src="logic.js?v=5"></script>
+<script src="logic.js?v=6"></script>
 <script>
 if (!SL.fillYoga && !sessionStorage.getItem('sl-reloaded')) {
   sessionStorage.setItem('sl-reloaded', '1');
@@ -168,12 +168,12 @@ function renderInner() {
 }
 
 function nextWhen() {
-  const u = SL.upcoming(state.settings.days, state.history, new Date(), 1);
+  const u = SL.upcoming(state.settings.days, state.history, new Date(), 1, state.settings.start);
   return u.length ? ' · ' + schedText(u[0]) : '';
 }
 
 function viewNext() {
-  const up = SL.upcoming(state.settings.days, state.history, new Date(), 4);
+  const up = SL.upcoming(state.settings.days, state.history, new Date(), 4, state.settings.start);
   const isToday = up.length && SL.sameDay(up[0], new Date());
   const ids = SL.WORKOUTS[state.next];
   const bw = lastBW();
@@ -297,7 +297,6 @@ function viewYogaSettings() {
     ${label('Length on other days, about')}${chips(mins, (m) => y.restMin === m, (m) => `yogaSetting('restMin',${m})`)}
     ${label('Level')}${chips([[1, 'Gentle'], [2, 'Beginner'], [3, 'Harder']], (v) => y.level === v, (v) => `yogaSetting('level',${v})`)}
     ${label('Also include')}${chips(YOGA_TYPES, (t) => y.types.includes(t), (t) => `yogaType('${t}')`)}
-    <label class="field" style="margin-top:10px"><span>Start date</span><input class="ynote" style="width:auto;margin:0" type="date" value="${esc(y.start)}" onchange="if(this.value)yogaSetting('start',this.value)"></label>
     <p class="small muted" style="margin-bottom:0">Picks follow your lifting days: shorter and easier, with hips and shoulders on Workout A days, hamstrings and back on Workout B days.</p>
   </div>`;
 }
@@ -362,6 +361,7 @@ function viewSettings() {
       <button class="btn sm ${sameDays(SL.PRESETS[2]) ? '' : 'ghost'}" onclick="setDays(SL.PRESETS[2])">2×/week</button>
       <button class="btn sm ${sameDays(SL.PRESETS[3]) ? '' : 'ghost'}" onclick="setDays(SL.PRESETS[3])">3×/week</button>
     </div>
+    <label class="field" style="margin-top:8px"><span>Start date (lifting and yoga)</span><input class="ynote" style="width:auto;margin:0" type="date" value="${esc(st.start)}" onchange="if(this.value){setSetting('start',this.value);render()}"></label>
     <p class="small muted" style="margin:10px 0 6px">Training days (tap to change)</p>
     <div class="warm" style="margin-top:0">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button class="chip ${st.days.includes(d) ? 'on' : ''}" onclick="toggleDay(${d})">${SL.DAY_NAMES[d]}</button>`).join('')}</div>
     <p class="small muted" style="margin-bottom:0">${st.days.length}×/week. Workouts still alternate A/B. Missing a day just pushes the next one back.</p>

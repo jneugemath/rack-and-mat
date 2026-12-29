@@ -12,7 +12,7 @@ A small StrongLifts-style lifting tracker that runs in your phone's browser. No 
 
 Workouts alternate A, B, A, B.
 
-- **Schedule:** pick 2×/week (Mon/Thu) or 3×/week (Mon/Wed/Fri) in Settings, or tap any days you like. The Workout tab shows when the next session is and the next few dates. A missed day just pushes the next workout back.
+- **Schedule:** pick 2×/week (Mon/Thu) or 3×/week (Mon/Wed/Fri) in Settings, or tap any days you like. The Workout tab shows when the next session is and the next few dates. Set a start date to hold off both lifting and yoga until then. A missed day just pushes the next workout back.
 
 - **Starting weights:** 45 lb for squat, bench and overhead press. 65 lb for rows and deadlift.
 - **Progression:** hit every rep and the lift goes up next time. +5 lb, deadlift +10 lb.
