@@ -89,7 +89,7 @@
   .grid3 label { font-size: 12px; color: var(--muted); }
   .grid3 input[type=number] { width: 100%; margin-top: 2px; }
   header h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  header { gap: 12px; } header .sub { white-space: nowrap; }
+  header { gap: 0 12px; flex-wrap: wrap; } header h1 { max-width: 100%; } header .sub { white-space: nowrap; }
   select { background: var(--card2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 8px; font: inherit; width: 100%; min-width: 0; margin-top: 2px; }
   textarea { resize: vertical; min-height: 90px; }
   summary h2 { display: inline; color: var(--text); }
@@ -108,7 +108,7 @@
 </head>
 <body>
 <header>
-  <h1 id="ttl">3×5</h1>
+  <h1 id="ttl">Rack &amp; Mat</h1>
   <div class="sub" id="hdrSub"></div>
 </header>
 <main id="view"></main>
@@ -129,10 +129,10 @@
 <nav>
 </nav>
 
-<script src="exercises.js?v=17"></script>
-<script src="logic.js?v=17"></script>
+<script src="exercises.js?v=18"></script>
+<script src="logic.js?v=18"></script>
 <script>
-if (!SL.buildQuick && !sessionStorage.getItem('sl-reloaded')) {
+if (!SL.unitOf && !sessionStorage.getItem('sl-reloaded')) {
   sessionStorage.setItem('sl-reloaded', '1');
   location.reload();
 }
@@ -232,8 +232,8 @@ function viewNext() {
   <div class="card">
     <div class="row"><h2>${label}</h2><span class="muted small">${up.length ? (isToday ? '<b class="up">Today</b>' : schedText(up[0])) : state.history.length + ' done'}</span></div>
     <ul class="list" style="margin-top:8px">
-      ${d.ex.map((e) => `<li class="row"><span>${esc(SL.liftName(state, e.id))}</span>
-        <span><b>${e.sets}×${e.reps} ${wText(state.weights[e.id])}</b>
+      ${d.ex.map((e) => `<li class="row"><span>${nm(SL.liftName(state, e.id))}</span>
+        <span><b>${amount(e.sets, e.reps, SL.liftName(state, e.id))}${unitTail(SL.liftName(state, e.id)) && !state.weights[e.id] ? '' : ' ' + wText(state.weights[e.id])}</b>
         ${state.fails[e.id] ? `<span class="tag rep">miss ${state.fails[e.id]}/${P.misses}</span>` : ''}</span></li>`).join('')}
     </ul>
   </div>
@@ -266,6 +266,21 @@ function takeBreak(p) { SL.endBreak(state, p); save(); render(); }
 
 // ---------- Custom workouts ----------
 let draft = null; // routine being edited
+// Exercise names without the (sec) or (min) ending, and amounts that say it instead.
+const nm = (name) => esc(SL.baseName(name || ''));
+const UNITS = { reps: 'Reps', sec: 'Seconds', min: 'Minutes' };
+const unitTail = (name) => (SL.unitOf(name || '') === 'reps' ? '' : ' ' + SL.unitOf(name));
+const amount = (sets, reps, name) => `${sets}×${reps}${unitTail(name)}`;
+// Keeps the unit while a name is being typed, unless the new name brings its own.
+const typedName = (v, old) => (SL.unitOf(v) === 'reps' ? SL.withUnit(v, SL.unitOf(old)) : v);
+// Typing "Plank" should find "Plank (sec)".
+const timedMatch = (v) => (!SL.findExercise(v) && SL.findExercise(SL.withUnit(v, 'sec'))) || null;
+function setUnitOf(e, u) {
+  const was = SL.unitOf(e.name); if (u === was) return;
+  e.name = SL.withUnit(e.name, u); e.reps = u === 'sec' ? 30 : u === 'min' ? 20 : 10;
+  if (u === 'min') e.sets = 1; else if (was === 'min' && e.sets === 1) e.sets = 3;
+}
+const unitSelect = (attrs, name) => `<label>Count by<select ${attrs}>${Object.keys(UNITS).map((u) => `<option value="${u}" ${SL.unitOf(name) === u ? 'selected' : ''}>${UNITS[u]}</option>`).join('')}</select></label>`;
 const wText = (w) => (w ? w + ' ' + U() : 'bodyweight');
 const wEx = (e) => (!e.weight && SL.needsWeight(e.name, e.kind) ? 'set weight' : !e.weight && /\((sec|min)\)/.test(e.name) ? 'no weight' : wText(e.weight));
 // Away from home, use standard bars and plates.
@@ -274,7 +289,7 @@ const num = (v, d) => { const n = parseFloat(v); return n >= 0 ? n : d; };
 function customCard(c, ci) {
   const t = SL.findTab(state, c.tab || (c.kind === 'activity' ? 'cardio' : 'custom'));
   return `<div class="card"><div class="row"><b>${fmtDate(c.date)} · ${esc(c.name)}</b><span class="muted small">${t ? esc(t.name) : ''}</span></div>
-    ${c.kind === 'activity' ? `<div class="small muted" style="margin-top:4px">${cardioText(c)}</div>` : `<ul class="list" style="margin-top:6px">${c.ex.map((e) => `<li class="row small"><span>${esc(e.name)}</span><span><b>${!e.weight && SL.needsWeight(e.name, e.kind) ? 'no weight set' : wText(e.weight)}</b> · ${e.sets.join('/')}</span></li>`).join('')}</ul>`}
+    ${c.kind === 'activity' ? `<div class="small muted" style="margin-top:4px">${cardioText(c)}</div>` : `<ul class="list" style="margin-top:6px">${c.ex.map((e) => `<li class="row small"><span>${nm(e.name)}</span><span>${wEx(e) === 'no weight' ? '' : `<b>${wEx(e) === 'set weight' ? 'no weight set' : wText(e.weight)}</b> · `}${e.sets.join('/')}${unitTail(e.name)}</span></li>`).join('')}</ul>`}
     <button class="btn sm ghost" style="margin-top:8px" onclick="delCustom(${ci})">Delete</button></div>`;
 }
 function delCustom(ci) { if (confirm('Delete this from History?')) { state.custom.log.splice(ci, 1); save(); render(); } }
@@ -282,15 +297,27 @@ function delCustom(ci) { if (confirm('Delete this from History?')) { state.custo
 function exForm(btn) {
   return `<button class="btn sm" style="margin-bottom:12px" onclick="openPicker(${btn === 'addDraftEx()' ? 'pickDraft' : 'pickForm'},${btn === 'addDraftEx()'})">Browse exercises</button>
     <p class="small muted" style="margin:0 0 6px">Or type your own.</p>
-    <input class="txt" id="exName" placeholder="Exercise, like Dumbbell curl" aria-label="Exercise name" maxlength="60">
+    <input class="txt" id="exName" placeholder="Exercise, like Dumbbell curl or Bike" aria-label="Exercise name" maxlength="60" onchange="formName(this)">
+    <div class="warm" id="exUnit" data-u="reps" role="group" aria-label="Count by">${Object.keys(UNITS).map((u) => `<button class="chip ${u === 'reps' ? 'on' : ''}" data-u="${u}" aria-pressed="${u === 'reps'}" onclick="formUnit('${u}')">${UNITS[u]}</button>`).join('')}</div>
     <div class="grid3" style="margin:8px 0 10px"><label>Sets<input type="number" inputmode="numeric" id="exSets" value="3" min="1" max="20"></label>
-      <label>Reps<input type="number" inputmode="numeric" id="exReps" value="10" min="1" max="999"></label>
+      <label><span id="exRepsLabel">Reps</span><input type="number" inputmode="numeric" id="exReps" value="10" min="1" max="999"></label>
       <label>Weight (${U()})<input type="number" inputmode="decimal" id="exWeight" placeholder="none"></label>
       <label>Type${kindSelect('id="exKind"', 'other')}</label></div>
     <button class="btn sm ghost" onclick="${btn}">Add exercise</button>`;
 }
+// The form is updated in place so nothing already typed is lost.
+function formUnit(u) {
+  const box = $('#exUnit'), e = { name: SL.withUnit('x', box.dataset.u), sets: num($('#exSets').value, 3), reps: num($('#exReps').value, 10) };
+  if (box.dataset.u !== u) { setUnitOf(e, u); $('#exSets').value = e.sets; $('#exReps').value = e.reps; }
+  box.dataset.u = u; $('#exRepsLabel').textContent = UNITS[u];
+  box.querySelectorAll('button').forEach((b) => { b.classList.toggle('on', b.dataset.u === u); b.setAttribute('aria-pressed', b.dataset.u === u); });
+}
+function formName(el) {
+  const u = SL.unitOf(el.value);
+  if (u !== 'reps') { formUnit(u); el.value = SL.baseName(el.value); } else if ($('#exUnit').dataset.u === 'reps' && timedMatch(el.value)) formUnit('sec');
+}
 function readEx() {
-  const name = $('#exName').value.trim();
+  const raw = $('#exName').value.trim(), name = raw && typedName(raw, SL.withUnit('x', $('#exUnit').dataset.u));
   if (!name) { alert('Give the exercise a name.'); return null; }
   return { name, sets: Math.min(20, Math.max(1, Math.round(num($('#exSets').value, 3)))), reps: Math.min(999, Math.max(1, Math.round(num($('#exReps').value, 10)))), weight: num($('#exWeight').value, 0), kind: $('#exKind').value };
 }
@@ -303,7 +330,7 @@ function viewCustom(t) {
   const mine = c.routines.map((r, i) => ({ r, i })).filter((x) => (x.r.tab || 'custom') === t.id);
   return `<div class="card"><h2>Build me a workout</h2><p class="small muted" style="margin:6px 0 12px">Say where you are, what's there and what to work on.</p><button class="btn" onclick="openQuick()">Build one</button></div>
     ${mine.map(({ r, i }) => `<div class="card"><div class="row"><h2>${esc(r.name)}</h2><button class="btn sm ghost" onclick="editRoutine(${i})">Edit</button></div>
-      <ul class="list" style="margin:8px 0 12px">${r.ex.map((e) => `<li class="row small"><span>${esc(e.name)}</span><span><b>${e.sets}×${e.reps}</b> ${wEx(e)}</span></li>`).join('')}</ul>
+      <ul class="list" style="margin:8px 0 12px">${r.ex.map((e) => `<li class="row small"><span>${nm(e.name)}</span><span><b>${amount(e.sets, e.reps, e.name)}</b> ${wEx(e) === 'no weight' ? '' : wEx(e)}</span></li>`).join('')}</ul>
       <button class="btn" onclick="beginCustom(${i})">Start</button></div>`).join('')}
     ${mine.length ? '' : '<div class="card muted small">Or save a routine you can repeat, or start a blank workout and add exercises as you go. Nothing here changes your main program or its weights.</div>'}
     <button class="btn ghost" onclick="draft={name:'',ex:[]};render();window.scrollTo(0,0)">New routine</button>
@@ -313,9 +340,9 @@ function viewCustom(t) {
 function viewDraft() {
   return `<div class="card"><h3 style="margin-top:0">${draft.id ? 'Edit routine' : 'New routine'}</h3>
       <input class="txt" placeholder="Name, like Hotel gym" aria-label="Routine name" maxlength="60" value="${esc(draft.name)}" oninput="draft.name=this.value">
-      ${draft.ex.map((e, i) => `<div style="margin-top:14px"><div class="row"><input class="txt" aria-label="Exercise name" maxlength="60" value="${esc(e.name)}" oninput="draft.ex[${i}].name=this.value">
+      ${draft.ex.map((e, i) => `<div style="margin-top:14px"><div class="row"><input class="txt" aria-label="Exercise name" maxlength="60" value="${nm(e.name)}" oninput="draft.ex[${i}].name=typedName(this.value,draft.ex[${i}].name)">
         <button class="btn sm ghost" aria-label="Remove ${esc(e.name)}" onclick="draft.ex.splice(${i},1);render()">✕</button></div>
-        <div class="grid3" style="margin-top:6px">${[['sets', 'Sets', 1, 20], ['reps', 'Reps', 1, 999], ['weight', `Weight (${U()})`, 0, 9999]].map(([k, t, lo, hi]) => `<label>${t}<input type="number" inputmode="decimal" value="${e[k]}" onchange="draft.ex[${i}].${k}=Math.min(${hi},Math.max(${lo},${k === 'weight' ? '' : 'Math.round'}(num(this.value,${lo}))));this.value=draft.ex[${i}].${k}"></label>`).join('')}<label>Type${kindSelect(`onchange="draft.ex[${i}].kind=this.value"`, e.kind || 'other')}</label></div></div>`).join('')}</div>
+        <div class="grid3" style="margin-top:6px">${[['sets', 'Sets', 1, 20], ['reps', UNITS[SL.unitOf(e.name)], 1, 999], ['weight', `Weight (${U()})`, 0, 9999]].map(([k, t, lo, hi]) => `<label>${t}<input type="number" inputmode="decimal" value="${e[k]}" onchange="draft.ex[${i}].${k}=Math.min(${hi},Math.max(${lo},${k === 'weight' ? '' : 'Math.round'}(num(this.value,${lo}))));this.value=draft.ex[${i}].${k}"></label>`).join('')}${unitSelect(`onchange="setUnitOf(draft.ex[${i}],this.value);render()"`, e.name)}<label>Type${kindSelect(`onchange="draft.ex[${i}].kind=this.value"`, e.kind || 'other')}</label></div></div>`).join('')}</div>
     <div class="card">${exForm('addDraftEx()')}</div>
     <button class="btn" onclick="saveRoutine()">Save routine</button>
     <button class="btn ghost" style="margin-top:10px" onclick="draft=null;render()">Cancel</button>
@@ -323,10 +350,10 @@ function viewDraft() {
 }
 function viewCustomSession(w) {
   return `<div class="card"><h2>${esc(w.name)}</h2><div class="muted small">${fmtDate(w.date)}</div></div>
-    ${w.ex.map((e, i) => `<div class="card"><div class="row"><div style="min-width:0"><h2>${esc(e.name)}</h2><div class="muted small">${e.sets.length}×${e.reps}${EACH(e.kind)}</div></div>
+    ${w.ex.map((e, i) => `<div class="card"><div class="row"><div style="min-width:0"><h2>${nm(e.name)}</h2><div class="muted small">${amount(e.sets.length, e.reps, e.name)}${EACH(e.kind)}</div></div>
         <div class="row" style="gap:6px"><button class="pm" aria-label="Less weight" onclick="customWeight(${i},-1)">−</button><button class="weight" style="font-size:${e.weight ? 18 : 14}px;white-space:nowrap;background:none;border:0;color:inherit;padding:8px 0;text-decoration:underline dotted;text-underline-offset:4px" aria-label="Type the weight for ${esc(e.name)}" onclick="customType(${i})">${wEx(e)}</button><button class="pm" aria-label="More weight" onclick="customWeight(${i},1)">+</button></div></div>
       ${SL.isBar(e.kind) ? loadView(e.weight, e.kind, e.name, gymOf(w)) : ''}
-      <div class="sets" style="flex-wrap:wrap">${e.sets.map((r, j) => `<button class="set ${r === null ? '' : r >= e.reps ? 'done' : 'miss'}" aria-label="Set ${j + 1}, ${r === null ? 'not done' : r + ' of ' + e.reps}" onclick="customTap(${i},${j})">${r === null ? e.reps : r}</button>`).join('')}</div></div>`).join('')}
+      <div class="sets" style="flex-wrap:wrap">${e.sets.map((r, j) => `<button class="set ${r === null ? '' : r >= e.reps ? 'done' : 'miss'}" aria-label="Set ${j + 1}, ${r === null ? 'not done' : r + ' of ' + e.reps}" onclick="customTap(${i},${j})">${r === null ? e.reps : r}</button>`).join('')}</div>${workBtn('custom', i, e)}</div>`).join('')}
     <details class="card" ${w.ex.length ? '' : 'open'}><summary>Add an exercise</summary><div style="margin-top:8px">${exForm('addSessionEx()')}</div></details>
     <button class="btn" onclick="finishCustomWorkout()">Finish workout</button>
     ${w.routine || !w.ex.length ? '' : '<button class="btn ghost" style="margin-top:10px" onclick="saveAsRoutine()">Save as a routine</button>'}
@@ -340,10 +367,15 @@ function openQuick() {
   quick = { place: q.place, focus: q.focus, min: q.min, seed: Date.now() % 1e9 };
   quickPlace(q.place); window.scrollTo(0, 0);
 }
+// What's at a place: your saved list for it, or the usual.
+const placeItems = (p) => (p === 'Home' ? state.settings.eq.items : ((state.quick || {}).gear || {})[p] || SLX.PLACES[p].items).slice();
+function placeFlip(i) {
+  state.quick = Object.assign({ gear: {} }, state.quick); state.quick.gear = state.quick.gear || {};
+  state.quick.gear[ai.place] = flipGear(placeItems(ai.place), SL.ITEMS[i]); save(); render();
+}
 function quickPlace(p) {
-  const saved = ((state.quick || {}).gear || {})[p];
   quick.place = p; quick.usual = p === 'Home' ? state.settings.eq.items.slice() : SLX.PLACES[p].items;
-  quick.items = p !== 'Home' && saved ? saved.slice() : quick.usual.slice();
+  quick.items = placeItems(p);
   quickMake();
 }
 function quickSet(k, v) { quick[k] = v; quickMake(); }
@@ -374,7 +406,7 @@ function viewQuick() {
       ${head('How long?')}${chips([15, 30, 45, 60].map((m) => [m, m + ' min']), (m) => q.min === m, (m) => `quickSet('min',${m})`)}</div>
     <div class="card"><div class="row"><h2>${esc(q.focus)}</h2><button class="btn sm ghost" onclick="quickSet('seed',Date.now()%1e9)">Shuffle</button></div>
       <p class="small muted" style="margin:4px 0 6px">About ${SL.quickMinutes(q.ex, SL.quickRest(q.focus))} minutes, ${SL.quickRest(q.focus)} seconds of rest between sets. Warm up for a few minutes first.</p>
-      ${q.ex.length ? `<ul class="list">${q.ex.map((e, i) => `<li class="row"><span style="min-width:0">${esc(e.name)}<br><span class="small muted">${e.sets}×${e.reps}${/\(sec\)/.test(e.name) ? ' sec' : ''}${wEx(e) === 'no weight' ? '' : ' · ' + wEx(e)}${e.weight ? EACH(e.kind) : ''}</span></span><span class="row" style="gap:6px;flex:none"><button class="btn sm ghost" aria-label="Swap ${esc(e.name)}" onclick="quickSwap(${i})">Swap</button><button class="btn sm ghost" aria-label="Remove ${esc(e.name)}" onclick="quick.ex.splice(${i},1);render()">✕</button></span></li>`).join('')}</ul>
+      ${q.ex.length ? `<ul class="list">${q.ex.map((e, i) => `<li class="row"><span style="min-width:0">${nm(e.name)}<br><span class="small muted">${amount(e.sets, e.reps, e.name)}${wEx(e) === 'no weight' ? '' : ' · ' + wEx(e)}${e.weight ? EACH(e.kind) : ''}</span></span><span class="row" style="gap:6px;flex:none"><button class="btn sm ghost" aria-label="Swap ${esc(e.name)}" onclick="quickSwap(${i})">Swap</button><button class="btn sm ghost" aria-label="Remove ${esc(e.name)}" onclick="quick.ex.splice(${i},1);render()">✕</button></span></li>`).join('')}</ul>
         <button class="btn" style="margin-top:14px" onclick="quickStart()">Start</button><button class="btn ghost" style="margin-top:10px" onclick="quickSave()">Save as a routine</button>` : '<p class="small">Nothing left. Tap Shuffle for a new one.</p>'}</div>`;
 }
 
@@ -385,7 +417,7 @@ function addSessionEx() { const e = readEx(); if (e) { state.custom.current.ex.p
 function saveRoutine() {
   draft.name = draft.name.trim();
   if ($('#exName').value.trim()) draft.ex.push(readEx()); // typed but not added yet
-  if (!draft.name || !draft.ex.length || draft.ex.some((e) => !e.name.trim())) { alert('A routine needs a name and at least one named exercise.'); render(); return; }
+  if (!draft.name || !draft.ex.length || draft.ex.some((e) => !SL.baseName(e.name).trim())) { alert('A routine needs a name and at least one named exercise.'); render(); return; }
   const rs = state.custom.routines, i = rs.findIndex((r) => r.id === draft.id);
   if (i >= 0) rs[i] = draft; else rs.push(Object.assign(draft, { id: uid(), tab }));
   draft = null; save(); render(); window.scrollTo(0, 0);
@@ -399,7 +431,7 @@ function saveAsRoutine() {
 }
 function customWeight(i, d) { const e = state.custom.current.ex[i]; e.weight = SL.bump(gymOf(state.custom.current), e.kind || 'other', e.weight, d); save(); render(); }
 function customType(i) {
-  const e = state.custom.current.ex[i], v = prompt(`${e.name}, weight in ${U()}:`, e.weight || ''), n = parseFloat(v);
+  const e = state.custom.current.ex[i], v = prompt(`${SL.baseName(e.name)}, weight in ${U()}:`, e.weight || ''), n = parseFloat(v);
   if (v !== null && n >= 0 && n <= 2000) { e.weight = Math.max(SL.floorFor(gymOf(state.custom.current), e.kind || 'other'), Math.round(n * 100) / 100); save(); render(); }
 }
 function customTap(i, j) {
@@ -407,7 +439,13 @@ function customTap(i, j) {
   const w = state.custom.current, e = w.ex[i], r = e.sets[j];
   e.sets[j] = nextTap(r, e.reps);
   save(); render();
-  if (e.sets[j] === null) return;
+  if (e.sets[j] !== null) afterCustom(i, j);
+}
+// What the rest timer does once a set is marked. A set being timed elsewhere keeps its timer.
+const timingOther = (where, i, j) => { const k = state.timer && state.timer.work; return !!k && !(k.where === where && k.i === i && k.j === j); };
+function afterCustom(i, j) {
+  if (timingOther('custom', i, j)) return;
+  const w = state.custom.current;
   if (w.ex.every((x) => x.sets.every((y) => y !== null))) stopTimer(); else startTimer(w.rest || state.settings.restSuccess, 'Rest');
 }
 function finishCustomWorkout() {
@@ -430,8 +468,8 @@ function viewCardio(t) {
         <label>Distance (${DIST()})<input type="number" inputmode="decimal" step="0.01" id="actDist" placeholder="any"></label>
         <label>Date<input type="date" id="actDate" class="txt" style="margin-top:2px;padding:10px 6px" value="${today}" max="${today}"></label></div>
       <button class="btn" onclick="logActivity()">Log</button></div>
-    ${mine.length ? `<div class="card"><div class="row"><h2>This week</h2><b>${wk[7]} min</b></div>${wk.filter((x) => x).length > 1 ? chart(wk.map((y) => ({ y })), '#f0a83a') + '<div class="small muted">Minutes per week, last 8 weeks</div>' : ''}</div>
-    <div class="card"><h3 style="margin-top:0">Recent</h3><ul class="list">${mine.slice(0, 15).map(({ c, i }) => `<li class="row small"><span><b>${esc(c.name)}</b><br><span class="muted">${fmtDate(c.date)} · ${cardioText(c)}</span></span>
+    ${wk.some((x) => x) ? `<div class="card"><div class="row"><h2>This week</h2><b>${wk[7]} min</b></div>${wk.filter((x) => x).length > 1 ? chart(wk.map((y) => ({ y })), '#f0a83a') + '<div class="small muted">Minutes per week, last 8 weeks</div>' : ''}${t.id === (state.tabs.find((x) => x.kind === 'cardio') || {}).id ? '<div class="small muted" style="margin-top:4px">Includes timed cardio from your workouts.</div>' : ''}</div>` : ''}
+    ${mine.length ? `<div class="card"><h3 style="margin-top:0">Recent</h3><ul class="list">${mine.slice(0, 15).map(({ c, i }) => `<li class="row small"><span><b>${esc(c.name)}</b><br><span class="muted">${fmtDate(c.date)} · ${cardioText(c)}</span></span>
       <button class="btn sm ghost" aria-label="Delete ${esc(c.name)}, ${fmtDate(c.date)}" onclick="delCustom(${i})">✕</button></li>`).join('')}</ul></div>` : ''}`;
 }
 function logActivity() {
@@ -443,16 +481,27 @@ function logActivity() {
 
 // ---------- Ask an AI ----------
 // Nothing is sent from here. The request opens in Claude or gets copied, and the answer is pasted back.
-let ai = { focus: 'lift', goal: '', minutes: 45, avoid: '', text: '', open: false };
+let ai = { place: 'Home', focus: 'lift', goal: '', minutes: 45, avoid: '', text: '', open: false };
 function viewAI(program) {
+  const home = program || ai.place === 'Home', known = SL.gearKnown(state);
+  const chip = (on, fn, t) => `<button class="chip ${on ? 'on' : ''}" aria-pressed="${!!on}" onclick="${fn}">${t}</button>`;
+  let gear;
+  if (home) {
+    gear = known ? `<div class="row" style="margin-top:12px"><span class="small"><b>Your equipment</b><br><span class="muted">${esc(SL.gearText(state))}</span></span><button class="btn sm ghost" onclick="openSection('equipment')">Change</button></div>`
+      : `<p style="margin-bottom:0"><b>First, what do you have to train with?</b></p>${gearQuick()}<p class="small muted">The ${program ? 'program' : 'workout'} will only use what you pick.</p>`;
+  } else {
+    const items = placeItems(ai.place), here = SL.at(state, items, false), row = (list) => `<div class="warm" style="margin-top:6px">${list.map((x) => chip(SL.hasGear(here, x), `placeFlip(${SL.ITEMS.indexOf(x)})`, x === 'Machines' ? 'All machines' : esc(x))).join('')}</div>`;
+    gear = `<div class="small" style="margin-top:12px"><b>What's there</b><br><span class="muted">${esc(SL.gearText(here))}</span></div>
+      <details style="margin-top:8px" ${openSecs.has('aigear') ? 'open' : ''} ontoggle="openSecs[this.open?'add':'delete']('aigear')"><summary>Change what's there</summary>${Object.keys(SLX.GEAR).map((g) => `<div class="small muted" style="margin-top:10px">${g}</div>${row(SLX.GEAR[g])}`).join('')}</details>`;
+  }
   return `<details class="card" ${ai.open ? 'open' : ''} ontoggle="ai.open=this.open"><summary><h2>✨ Ask AI for a ${program ? 'program' : 'workout'}</h2></summary>
-    ${SL.gearKnown(state) ? `<div class="row" style="margin-top:10px"><span class="small"><b>Your equipment</b><br><span class="muted">${esc(SL.gearText(state))}</span></span><button class="btn sm ghost" onclick="openSection('equipment')">Change</button></div>`
-      : `<p style="margin-bottom:0"><b>First, what do you have to train with?</b></p>${gearQuick()}<p class="small muted">The ${program ? 'program' : 'workout'} will only use what you pick.</p></details>`}
-    ${SL.gearKnown(state) ? viewAsk(program) : ''}`;
+    ${program ? '' : `<p style="margin-bottom:0"><b>Where are you?</b></p><div class="warm" style="margin-top:6px">${Object.keys(SLX.PLACES).map((p) => chip(ai.place === p, `ai.place='${p}';render()`, p)).join('')}</div>`}
+    ${gear}${home && !known ? '' : viewAsk(program)}</details>`;
 }
 function viewAsk(program) {
   return `<p class="small muted">1. Say what you want. Your equipment and working weights go along with it.</p>
     <div class="warm" style="margin:0 0 10px">${[['lift', 'Lifting'], ['cardio', 'Cardio'], ['both', 'Both']].map(([k, t]) => `<button class="chip ${ai.focus === k ? 'on' : ''}" aria-pressed="${ai.focus === k}" onclick="ai.focus='${k}';render()">${t}</button>`).join('')}</div>
+    ${ai.focus !== 'lift' && (program || ai.place === 'Home') ? `<div class="small muted">Cardio machines you have, if any:</div><div style="margin-bottom:10px">${cardioChips()}</div>` : ''}
     <input class="txt" placeholder="Goal, like build muscle or full body in a hotel" aria-label="Goal" maxlength="300" value="${esc(ai.goal)}" oninput="ai.goal=this.value">
     <input class="txt" style="margin-top:8px" placeholder="Anything to avoid (optional)" aria-label="Anything to avoid" maxlength="300" value="${esc(ai.avoid)}" oninput="ai.avoid=this.value">
     <div class="warm">${[20, 30, 45, 60].map((m) => `<button class="chip ${ai.minutes === m ? 'on' : ''}" onclick="ai.minutes=${m};render()">${m} min</button>`).join('')}</div>
@@ -461,10 +510,10 @@ function viewAsk(program) {
     <button class="btn sm" onclick="pasteAI()">Paste answer and review</button>
     <p class="small muted" style="margin:12px 0 6px">Or paste it yourself:</p>
     <textarea class="txt" id="aiText" aria-label="AI answer" placeholder="The AI's answer" oninput="ai.text=this.value">${esc(ai.text)}</textarea>
-    <button class="btn sm ghost" style="margin-top:8px" onclick="useAI()">Review it</button></details>`;
+    <button class="btn sm ghost" style="margin-top:8px" onclick="useAI()">Review it</button>`;
 }
 function askAI(program, open, btn) {
-  const text = SL.aiPrompt(state, { program, focus: ai.focus, goal: ai.goal, minutes: ai.minutes, avoid: ai.avoid });
+  const text = SL.aiPrompt(!program && ai.place !== 'Home' ? SL.at(state, placeItems(ai.place), false) : state, { program, focus: ai.focus, goal: ai.goal, minutes: ai.minutes, avoid: ai.avoid });
   const go = () => { const t = window.open('https://claude.ai/new?q=' + encodeURIComponent(text), '_blank'); if (t) t.opener = null; else alert('The request is copied. Open Claude and paste it.'); };
   const w = open ? go : () => { btn.textContent = 'Copied'; };
   if (navigator.clipboard) navigator.clipboard.writeText(text).then(w, () => { if (open) w(); else prompt('Copy this:', text); }); else if (open) w(); else prompt('Copy this:', text);
@@ -479,7 +528,7 @@ function useAI() {
   } else {
     const here = SL.findTab(state, tab), t = here && here.kind === 'workouts' ? here : SL.findTab(state, 'custom'), c = state.custom.current;
     if (c && (c.tab || 'custom') === t.id) { alert(`Finish or discard ${c.name} first.`); return; }
-    t.on = true; tab = t.id; draft = r.routine;
+    t.on = true; tab = t.id; draft = r.routine; if (ai.place !== 'Home' && t === here) draft.away = true;
   }
   ai.text = ''; ai.open = false; save(); render(); window.scrollTo(0, 0);
 }
@@ -511,7 +560,7 @@ function openPicker(done, many) {
     const list = pickList();
     q('[data-g]').innerHTML = [''].concat(SLX.GROUPS).map((g) => `<button class="chip ${pk.group === g ? 'on' : ''}" data-group="${g}">${g || 'All'}</button>`).join('');
     q('select').value = pk.gear; q('[data-m]').className = 'chip' + (pk.mine && !pk.gear ? ' on' : ''); q('[data-m]').setAttribute('aria-pressed', pk.mine && !pk.gear);
-    q('.plist').innerHTML = `<p class="small muted" style="margin:4px 0">${list.length} exercise${list.length === 1 ? '' : 's'}</p><ul class="list">${list.map(({ e, i }) => `<li class="row"><span>${esc(e.name)}<br><span class="small muted">${esc(e.needs.map((n) => n.join(' or ')).join(' + ') || 'No equipment')}</span></span><button class="btn sm ${added[i] ? '' : 'ghost'}" data-i="${i}" aria-label="Add ${esc(e.name)}">${added[i] ? '✓' : 'Add'}</button></li>`).join('')}</ul>
+    q('.plist').innerHTML = `<p class="small muted" style="margin:4px 0">${list.length} exercise${list.length === 1 ? '' : 's'}</p><ul class="list">${list.map(({ e, i }) => `<li class="row"><span>${nm(e.name)}<br><span class="small muted">${e.secs ? 'Timed · ' : ''}${esc(e.needs.map((n) => n.join(' or ')).join(' + ') || 'No equipment')}</span></span><button class="btn sm ${added[i] ? '' : 'ghost'}" data-i="${i}" aria-label="Add ${esc(e.name)}">${added[i] ? '✓' : 'Add'}</button></li>`).join('')}</ul>
       ${list.length ? '' : `<p class="small muted">Nothing matches. ${pk.mine && !pk.gear ? 'Try turning off "Only what I have", or t' : 'T'}ap Done and type your own.</p>`}`;
     if (top) q('.plist').scrollTop = 0;
   };
@@ -535,7 +584,7 @@ function openPicker(done, many) {
   history.pushState({ picker: true }, ''); window.addEventListener('popstate', gone);
 }
 function pickDraft(x) { draft.ex.push({ name: x.name, sets: x.sets, reps: x.reps, weight: x.weight, kind: x.kind }); render(); }
-function pickForm(x) { $('#exName').value = x.name; $('#exSets').value = x.sets; $('#exReps').value = x.reps; $('#exWeight').value = x.weight || ''; $('#exKind').value = x.kind; }
+function pickForm(x) { formUnit(SL.unitOf(x.name)); $('#exName').value = SL.baseName(x.name); $('#exSets').value = x.sets; $('#exReps').value = x.reps; $('#exWeight').value = x.weight || ''; $('#exKind').value = x.kind; }
 
 // ---------- Program editor ----------
 let pdraft = null;
@@ -552,13 +601,16 @@ function pSet(d, i, k, v) {
   if (['weight', 'inc', 'kind'].includes(k)) pdraft.days.forEach((x) => x.ex.forEach((o) => { if (o !== e && o.name.trim().toLowerCase() === e.name.trim().toLowerCase()) o[k] = v; }));
 }
 function pName(d, i, v) {
-  const e = pEx(d, i), id = Object.keys(state.lifts).find((x) => state.lifts[x].name.toLowerCase() === v.trim().toLowerCase()); e.name = v;
+  const e = pEx(d, i), t = SL.unitOf(e.name) === 'reps' && timedMatch(v);
+  if (t || SL.unitOf(v) !== 'reps') { const to = t ? t.name : v; e.name = SL.baseName(e.name); setUnitOf(e, SL.unitOf(to)); }
+  v = t ? t.name : typedName(v, e.name); e.name = v; pSync();
+  const id = Object.keys(state.lifts).find((x) => state.lifts[x].name.toLowerCase() === v.trim().toLowerCase());
   if (id) { Object.assign(e, { kind: state.lifts[id].kind, inc: state.lifts[id].inc, weight: state.weights[id] }); pSync(); return; }
   const x = SL.findExercise(v);
   if (x) { const y = SL.pick(state, x); Object.assign(e, { kind: y.kind, inc: y.inc, weight: y.weight }); pSync(); }
 }
 // Refresh the fields in place. Redrawing here would swallow the tap that ended the edit.
-function pSync() { document.querySelectorAll('[data-f]').forEach((el) => { const [d, i, k] = el.dataset.f.split('.'), e = pdraft.days[d] && pdraft.days[d].ex[i]; if (e) el.value = k === 'inc' && el.tagName === 'SELECT' ? (e.inc ? 1 : 0) : e[k]; }); }
+function pSync() { document.querySelectorAll('[data-f]').forEach((el) => { const [d, i, k] = el.dataset.f.split('.'), e = pdraft.days[d] && pdraft.days[d].ex[i]; if (!e) return; if (k === 'label') el.textContent = UNITS[SL.unitOf(e.name)]; else el.value = k === 'unit' ? SL.unitOf(e.name) : k === 'name' ? SL.baseName(e.name) : k === 'inc' && el.tagName === 'SELECT' ? (e.inc ? 1 : 0) : e[k]; }); }
 function pAdd(d) { pdraft.days[d].ex.push({ name: '', sets: 3, reps: 5, weight: 0, inc: 0, kind: 'other' }); render(); }
 // If the draft already uses this exercise on another day, match its weight there.
 function pPick(d, x) {
@@ -579,9 +631,9 @@ function viewProgramEditor() {
     <datalist id="liftList">${[...new Set(Object.values(state.lifts).concat(SLX.EXERCISES).map((l) => l.name))].map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
     ${pdraft.days.map((d, di) => `<div class="card"><div class="row"><input class="txt" style="font-weight:700" aria-label="Day name" maxlength="30" value="${esc(d.name)}" oninput="pdraft.days[${di}].name=this.value">
       ${di ? `<button class="btn sm ghost" aria-label="Move day up" onclick="pMove(pdraft.days,${di})">↑</button>` : ''}<button class="btn sm ghost" aria-label="Remove day" onclick="if(confirm('Remove this day?')){pdraft.days.splice(${di},1);render()}">✕</button></div>
-      ${d.ex.map((e, i) => `<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px"><div class="row"><input class="txt" list="liftList" placeholder="Exercise" aria-label="Exercise name" maxlength="60" value="${esc(e.name)}" onchange="pName(${di},${i},this.value)" oninput="pEx(${di},${i}).name=this.value">
+      ${d.ex.map((e, i) => `<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px"><div class="row"><input class="txt" list="liftList" placeholder="Exercise" aria-label="Exercise name" maxlength="60" data-f="${di}.${i}.name" value="${nm(e.name)}" onchange="pName(${di},${i},this.value)" oninput="pEx(${di},${i}).name=typedName(this.value,pEx(${di},${i}).name)">
         ${i ? `<button class="btn sm ghost" aria-label="Move up" onclick="pMove(pdraft.days[${di}].ex,${i})">↑</button>` : ''}<button class="btn sm ghost" aria-label="Remove exercise" onclick="pdraft.days[${di}].ex.splice(${i},1);render()">✕</button></div>
-        <div class="grid3" style="margin-top:8px">${n('Sets', e.sets, 1, 20, `pSet(${di},${i},'sets',Math.round(+this.value))`)}${n('Reps', e.reps, 1, 999, `pSet(${di},${i},'reps',Math.round(+this.value))`)}
+        <div class="grid3" style="margin-top:8px">${n('Sets', e.sets, 1, 20, `pSet(${di},${i},'sets',Math.round(+this.value))`, `${di}.${i}.sets`)}${n(`<span data-f="${di}.${i}.label">${UNITS[SL.unitOf(e.name)]}</span>`, e.reps, 1, 999, `pSet(${di},${i},'reps',Math.round(+this.value))`, `${di}.${i}.reps`)}${unitSelect(`data-f="${di}.${i}.unit" onchange="setUnitOf(pEx(${di},${i}),this.value);render()"`, e.name)}
           <label>Type${kindSelect(`data-f="${di}.${i}.kind" onchange="pSet(${di},${i},'kind',this.value);render()"`, e.kind)}</label>
           ${n(`Weight (${U()})`, e.weight, 0, 2000, `pSet(${di},${i},'weight',+this.value);pSync()`, `${di}.${i}.weight`)}${e.kind === 'kettlebell' && state.settings.eq.kb.length ? `<label>After a success<select data-f="${di}.${i}.inc" onchange="pSet(${di},${i},'inc',+this.value);pSync()"><option value="0">Same bell</option><option value="1" ${e.inc ? 'selected' : ''}>Next bell up</option></select></label>` : n('Add each time', e.inc, 0, 100, `pSet(${di},${i},'inc',+this.value);pSync()`, `${di}.${i}.inc`)}</div></div>`).join('')}
       <div class="row" style="justify-content:flex-start;gap:8px;margin-top:14px"><button class="btn sm" onclick="openPicker((x)=>pPick(${di},x),true)">Browse exercises</button><button class="btn sm ghost" onclick="pAdd(${di})">Type my own</button></div></div>`).join('')}
@@ -609,15 +661,15 @@ function viewSession() {
 
 function liftCard(l, i) {
   const def = state.lifts[l.id], bar = SL.isBar(def.kind), wu = SL.warmups(state, l.id, l.weight);
-  if (l.skipped) return `<div class="card row skipped"><div><h2>${esc(l.name)}</h2><div class="muted small">Skipped today. Weight stays at ${wText(state.weights[l.id])}.</div></div>
+  if (l.skipped) return `<div class="card row skipped"><div><h2>${nm(l.name)}</h2><div class="muted small">Skipped today. Weight stays at ${wText(state.weights[l.id])}.</div></div>
     <button class="btn sm ghost" onclick="skipLift(${i})">Undo skip</button></div>`;
   return `
   <div class="card">
     <div class="row">
-      <div style="min-width:0"><h2>${esc(l.name)}</h2><div class="muted small">${l.sets.length}×${l.reps}${EACH(def.kind)}</div></div>
+      <div style="min-width:0"><h2>${nm(l.name)}</h2><div class="muted small">${amount(l.sets.length, l.reps, l.name)}${EACH(def.kind)}</div></div>
       <div class="row" style="gap:6px">
         <button class="pm" aria-label="Less weight" onclick="adjWeight(${i},-1)">−</button>
-        <div class="weight" ${l.weight ? '' : 'style="font-size:16px"'}>${wText(l.weight)}</div>
+        <div class="weight" ${l.weight ? '' : 'style="font-size:16px"'}>${!l.weight && unitTail(l.name) ? 'no weight' : wText(l.weight)}</div>
         <button class="pm" aria-label="More weight" onclick="adjWeight(${i},1)">+</button>
       </div>
     </div>
@@ -626,7 +678,7 @@ function liftCard(l, i) {
     ${bar ? (wu.length ? `<div class="warm">${wu.map((w, j) => `<button class="chip ${l.warm[j] ? 'on' : ''}" onclick="toggleWarm(${i},${j})">
       ${Math.round(w.pct * 100)}% · 5×${w.weight}${w.weight === SL.floorFor(state, def.kind) ? ' (bar)' : ''}${loadHint(w.weight, def.kind, l.name)}</button>`).join('')}</div>` : `<div class="warm"><span class="chip">No warmups needed at this weight</span></div>`) : ''}
     <div class="sets" style="flex-wrap:${l.sets.length > 5 ? 'wrap' : 'nowrap'}">${l.sets.map((r, j) => `<button class="set ${r === null ? '' : r >= l.reps ? 'done' : 'miss'}"
-      aria-label="Set ${j + 1}, ${r === null ? 'not done' : r + ' of ' + l.reps}" onclick="tapSet(${i},${j})">${r === null ? l.reps : r}</button>`).join('')}</div>
+      aria-label="Set ${j + 1}, ${r === null ? 'not done' : r + ' of ' + l.reps}" onclick="tapSet(${i},${j})">${r === null ? l.reps : r}</button>`).join('')}</div>${workBtn('lift', i, l)}
   </div>`;
 }
 
@@ -734,8 +786,8 @@ function viewHistory() {
       <div class="row"><b>${fmtDate(h.date)} · ${esc(h.type)}</b>
         <span class="muted small">${h.bodyweight ? h.bodyweight + ' ' + U() + ' BW' : ''}</span></div>
       <ul class="list" style="margin-top:6px">
-        ${h.lifts.map((l) => `<li class="row small"><span>${esc(l.name || SL.liftName(state, l.id))}</span>
-          ${l.skipped ? '<span class="muted">skipped</span>' : `<span><b>${wText(l.weight)}</b> · ${l.sets.map((r) => r ?? 0).join('/')}
+        ${h.lifts.map((l) => `<li class="row small"><span>${nm(l.name || SL.liftName(state, l.id))}</span>
+          ${l.skipped ? '<span class="muted">skipped</span>' : `<span>${!l.weight && unitTail(l.name) ? '' : `<b>${wText(l.weight)}</b> · `}${l.sets.map((r) => r ?? 0).join('/')}${unitTail(l.name)}
           ${SL.liftSucceeded(l) ? '<span class="up">✓</span>' : '<span class="rep">✗</span>'}</span>`}</li>`).join('')}
       </ul>
       ${idx === state.history.length - 1 && state._undo ? `<button class="btn sm ghost" style="margin-top:8px" onclick="undoLast()">Undo this workout</button>` : ''}
@@ -765,7 +817,7 @@ function viewProgress() {
     ids.map((id) => {
       const pts = [];
       state.history.forEach((h) => h.lifts.forEach((l) => { if (l.id === id && !l.skipped) pts.push({ y: l.weight }); }));
-      return `<div class="card"><div class="row"><h2>${esc(SL.liftName(state, id))}</h2>
+      return `<div class="card"><div class="row"><h2>${nm(SL.liftName(state, id))}</h2>
         <span class="small muted">now ${wText(state.weights[id])}${pts.length ? ' · best ' + Math.max(...pts.map((p) => p.y)) : ''}</span></div>${chart(pts, '#e5483b')}</div>`;
     }).join('');
 }
@@ -805,7 +857,7 @@ function viewSettings() {
   return hello + sec('program', 'Program', `<div class="row"><div><b>${esc(P.name)}</b><div class="small muted">${P.days.map((d) => esc(d.name)).join(' → ')}</div></div><button class="btn sm" onclick="editProgram()">Edit</button></div>
       ${note('Or start from one of these. You can change anything before saving.')}${viewPrograms()}`)
     + viewAI(true)
-    + sec('weights', 'Next workout and weights', `${SL.programLifts(state).map((id) => `<label class="field"><span>${esc(SL.liftName(state, id))}</span>
+    + sec('weights', 'Next workout and weights', `${SL.programLifts(state).map((id) => `<label class="field"><span>${nm(SL.liftName(state, id))}</span>
       <input type="number" inputmode="decimal" step="any" value="${state.weights[id]}" onchange="this.value=setWeight('${id}', this.value)"></label>`).join('')}
       ${note('Next workout')}${chips(P.days.map((d, i) => [i, esc(d.name)]), (i) => state.next === i, (i) => `state.next=${i};save();render()`)}`)
     + sec('schedule', 'Schedule', `<label class="field"><span>Start date (lifting and yoga)</span><input class="ynote" style="width:auto;margin:0" type="date" value="${esc(st.start)}" onchange="if(this.value){setSetting('start',this.value);render()}"></label>
@@ -842,7 +894,7 @@ function viewSettings() {
       <label class="field"><span>After a missed set (sec)</span><input type="number" value="${st.restFail}" onchange="setSetting('restFail', this.value=Math.max(5, num(this.value, 300)))"></label>
       <label class="field"><span>Sound when rest is up</span><input type="checkbox" ${st.sound ? 'checked' : ''} onchange="setSetting('sound', this.checked)"></label>
       <label class="field"><span>Vibrate (Android)</span><input type="checkbox" ${st.vibrate ? 'checked' : ''} onchange="setSetting('vibrate', this.checked)"></label>
-      <label class="field"><span>Keep the screen on while resting</span><input type="checkbox" ${st.awake !== false ? 'checked' : ''} onchange="setSetting('awake', this.checked)"></label>`)
+      <label class="field"><span>Keep the screen on while a timer runs</span><input type="checkbox" ${st.awake !== false ? 'checked' : ''} onchange="setSetting('awake', this.checked)"></label>`)
     + sec('backup', 'Backup', `<p class="small muted" style="margin-top:0">Data lives on this phone only. Last backup: ${state.lastExport ? yDate(state.lastExport) : 'never'}.</p>
       <div class="row"><button class="btn sm ghost" onclick="exportData()">Export</button>
         <label class="btn sm ghost" style="text-align:center">Import<input type="file" accept="application/json" hidden onchange="importData(this.files[0])"></label>
@@ -866,16 +918,24 @@ function installHelp() {
 const sub2 = (id, title, html) => `<details class="sub2" ${openSecs.has(id) ? 'open' : ''} ontoggle="openSecs[this.open?'add':'delete']('${id}')"><summary>${title}</summary>${html}</details>`;
 const GEAR_SETS = {
   'Full gym': () => SL.ITEMS.slice(),
+  'Planet Fitness': () => SLX.PLACES['Planet Fitness'].items.slice(),
   'Barbell at home': () => ['Barbell', 'Rack', 'Bench'],
   'Dumbbells': () => ['Dumbbells', 'Bench'],
   'Kettlebells': () => ['Kettlebells'],
   'Bodyweight only': () => [],
 };
-function gearSet(k) { if (SL.gearKnown(state) && !Object.keys(GEAR_SETS).some((x) => JSON.stringify(GEAR_SETS[x]()) === JSON.stringify(state.settings.eq.items)) && !confirm(`Replace your list with "${k}"?`)) return; state.settings.eq.items = GEAR_SETS[k](); state.gearSet = true; save(); render(); }
+// Which quick choice the list matches, ignoring cardio machines.
+const isCardioGear = (x) => SLX.GEAR.Cardio.includes(x), lessCardio = (l) => l.filter((x) => !isCardioGear(x)).sort().join('|');
+const gearMatch = () => Object.keys(GEAR_SETS).find((k) => lessCardio(GEAR_SETS[k]()) === lessCardio(state.settings.eq.items));
+const cardioChips = () => `<div class="warm" style="margin-top:6px">${SLX.GEAR.Cardio.map((x) => `<button class="chip ${state.settings.eq.items.includes(x) ? 'on' : ''}" aria-pressed="${state.settings.eq.items.includes(x)}" onclick="toggleItem(${SL.ITEMS.indexOf(x)})">${x}</button>`).join('')}</div>`;
+function gearSet(k) {
+  const was = gearMatch(); if (SL.gearKnown(state) && !was && !confirm(`Replace your list with "${k}"?`)) return;
+  const keep = was === 'Full gym' || was === 'Planet Fitness' ? [] : state.settings.eq.items.filter(isCardioGear); // machines picked by hand stay
+  state.settings.eq.items = [...new Set(GEAR_SETS[k]().concat(keep))]; state.gearSet = true; save(); render(); }
 // Quick equipment choices, for the welcome card and Ask AI.
 function gearQuick() {
-  const on = Object.keys(GEAR_SETS).find((k) => SL.gearKnown(state) && JSON.stringify(GEAR_SETS[k]()) === JSON.stringify(state.settings.eq.items));
-  return `<div class="warm">${Object.keys(GEAR_SETS).map((k) => `<button class="chip ${on === k ? 'on' : ''}" onclick="gearSet('${k}')">${k}</button>`).join('')}<button class="chip" onclick="gearOwn()">Pick my own</button></div>`;
+  const on = SL.gearKnown(state) && gearMatch();
+  return `<div class="warm">${Object.keys(GEAR_SETS).map((k) => `<button class="chip ${on === k ? 'on' : ''}" onclick="gearSet('${k}')">${k}</button>`).join('')}<button class="chip" onclick="gearOwn()">Pick my own</button></div>${SL.gearKnown(state) ? `<div class="small muted" style="margin-top:12px">Any cardio machines?</div>${cardioChips()}` : ''}`;
 }
 function gearOwn() { state.gearSet = true; save(); openSection('equipment'); }
 function keepProgram() { delete state.welcome; keepData(); tab = SL.tabOn(state, 'today') ? 'today' : tab; save(); render(); window.scrollTo(0, 0); }
@@ -942,7 +1002,11 @@ function tapSet(i, j) {
   const r = l.sets[j];
   l.sets[j] = nextTap(r, target);
   save(); render();
-  if (l.sets[j] === null) return;
+  if (l.sets[j] !== null) afterLift(i, j);
+}
+function afterLift(i, j) {
+  if (timingOther('lift', i, j)) return;
+  const l = state.current.lifts[i], target = l.reps;
   const allDone = state.current.lifts.every((x) => x.skipped || x.sets.every((y) => y !== null));
   if (allDone) { stopTimer(); return; }
   startTimer(l.sets[j] >= target ? state.settings.restSuccess : state.settings.restFail, l.sets[j] >= target ? 'Rest' : 'Rest (missed reps)');
@@ -1007,12 +1071,12 @@ function resetAll() { if (confirm('Erase everything and start over?')) { state =
 function showSummary(notes) {
   const m = document.createElement('div'); m.className = 'modal';
   m.innerHTML = `<div class="sheet"><h2>Workout logged</h2><ul class="list" style="margin:10px 0 16px">
-    ${notes.map((n) => `<li class="row"><span>${esc(n.name)}</span>${
+    ${notes.map((n) => `<li class="row"><span>${nm(n.name)}</span>${
       n.kind === 'up' ? `<span class="up">${n.from} → <b>${n.to}</b></span>` :
       n.kind === 'same' ? '<span class="up">✓</span>' :
       n.kind === 'skip' ? '<span class="muted">Skipped</span>' :
       n.kind === 'deload' ? `<span class="dl">Deload ${n.from} → <b>${n.to}</b></span>` :
-      `<span class="rep">Repeat ${n.from} (miss ${n.fails}/${state.program.misses})</span>`}</li>`).join('')}
+      `<span class="rep">Repeat ${wText(n.from)} (miss ${n.fails}/${state.program.misses})</span>`}</li>`).join('')}
     </ul><button class="btn">Nice</button></div>`;
   m.querySelector('button').onclick = () => m.remove();
   document.body.appendChild(m);
@@ -1037,7 +1101,39 @@ function startTimer(sec, label) {
   state.timer = { end: Date.now() + sec * 1000, total: sec, label, fired: false };
   save(); runTimer();
 }
-// Keeps the screen on while resting. Phones silence the alert once they go to sleep.
+// ---------- Timed sets ----------
+// state.timer.work = { where: 'custom' | 'lift', i, j, lead }. When it ends it marks the set and starts the rest timer.
+const workList = (where) => (where === 'custom' ? state.custom.current && state.custom.current.ex : state.current && state.current.lifts) || [];
+function workBtn(where, i, e) {
+  const u = SL.unitOf(e.name), j = e.sets.indexOf(null), k = state.timer && state.timer.work;
+  if (u === 'reps' || j < 0) return '';
+  if (k && k.where === where && k.i === i) return `<p class="small muted" style="margin:10px 0 0">Timing set ${k.j + 1}...</p>`;
+  return `<button class="btn sm" style="margin-top:12px" onclick="startWork('${where}',${i})">▶ Start ${e.reps} ${u}${e.sets.length > 1 ? `, set ${j + 1}` : ''}</button>`;
+}
+function startWork(where, i) {
+  unlockAudio();
+  if (state.timer && state.timer.work && !confirm('Stop the set being timed and start this one?')) return;
+  const e = workList(where)[i], j = e.sets.indexOf(null), min = SL.unitOf(e.name) === 'min', total = e.reps * (min ? 60 : 1), lead = min ? 0 : 5; // time to get into position
+  state.timer = { end: Date.now() + (total + lead) * 1000, total, label: SL.baseName(e.name) + (e.sets.length > 1 ? `, set ${j + 1}` : ''), fired: false, work: { where, i, j, lead } };
+  save(); runTimer(); render();
+}
+// full: the time ran out. Otherwise it was stopped early, and what was done is recorded.
+function endWork(full) {
+  const t = state.timer, k = t.work, e = workList(k.where)[k.i], left = (t.end - Date.now()) / 1000;
+  const done = !e ? 0 : full ? e.reps : Math.min(e.reps, SL.unitOf(e.name) === 'min' ? Math.round((t.total - left) / 60) : Math.floor(t.total - left));
+  if (done < 1 || k.j >= e.sets.length) stopTimer();
+  else {
+    e.sets[k.j] = done;
+    if (full) alertDone();
+    if (left < -60) stopTimer(); // the phone was asleep, so the rest is long over
+    else if (k.where === 'custom') afterCustom(k.i, k.j); else afterLift(k.i, k.j);
+    save();
+  }
+  // Don't redraw over something being typed.
+  if (!/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) render();
+}
+function alertDone() { beep(); if (state.settings.vibrate && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]); }
+// Keeps the screen on during timers. Phones silence the alert once they go to sleep.
 let wake = null;
 function stayAwake(on) {
   if (on && !wake && state.settings.awake !== false && navigator.wakeLock && !document.hidden) navigator.wakeLock.request('screen').then((w) => { wake = w; w.addEventListener('release', () => { wake = null; }); if (!state.timer) stayAwake(false); }).catch(() => {});
@@ -1050,22 +1146,31 @@ function runTimer() {
   const upd = () => {
     const t = state.timer; if (!t) { stopTimer(); return; }
     const left = Math.round((t.end - Date.now()) / 1000);
+    $('#tMinus').textContent = t.work ? 'Cancel' : '−30'; $('#tSkip').textContent = t.work ? 'Stop here' : 'Done'; $('#tPlus').style.display = t.work ? 'none' : '';
+    if (t.work) {
+      const ready = left > t.total, a = Math.max(0, ready ? left - t.total : left);
+      if (left <= 0) { endWork(true); return; }
+      if (!ready && t.work.lead && !t.fired) { t.fired = true; save(); alertDone(); } // go
+      el.className = 'show'; $('#tLbl').textContent = ready ? 'Get ready' : t.label;
+      $('#tTime').textContent = Math.floor(a / 60) + ':' + String(a % 60).padStart(2, '0');
+      $('#tBar').style.width = (ready ? 0 : 100 * (1 - left / t.total)) + '%';
+      return;
+    }
     if (left < -60) stayAwake(false);
     el.className = 'show' + (left <= 0 ? ' go' : '');
-    $('#tLbl').textContent = left <= 0 ? 'Rest over. Lift!' : t.label;
+    $('#tLbl').textContent = left <= 0 ? 'Rest over. Go!' : t.label;
     const a = Math.abs(left);
     $('#tTime').textContent = (left < 0 ? '+' : '') + Math.floor(a / 60) + ':' + String(a % 60).padStart(2, '0');
     $('#tBar').style.width = Math.max(0, Math.min(100, 100 * (1 - left / t.total))) + '%';
     if (left <= 0 && !t.fired) {
-      t.fired = true; save(); beep();
-      if (state.settings.vibrate && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
+      t.fired = true; save(); alertDone();
     }
   };
   stayAwake(true); upd(); tick = setInterval(upd, 250);
 }
-$('#tSkip').onclick = stopTimer;
+$('#tSkip').onclick = () => { if (state.timer && state.timer.work) endWork(false); else stopTimer(); };
 $('#tPlus').onclick = () => { if (state.timer) { state.timer.end += 30000; state.timer.total += 30; state.timer.fired = false; save(); } };
-$('#tMinus').onclick = () => { if (state.timer) { state.timer.end -= 30000; save(); } };
+$('#tMinus').onclick = () => { if (state.timer && state.timer.work) { stopTimer(); render(); } else if (state.timer) { state.timer.end -= 30000; save(); } };
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (state.timer) runTimer(); loadYoga(); loadPrograms(); });
 

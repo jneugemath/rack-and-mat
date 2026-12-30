@@ -22,7 +22,7 @@
   const day = (name, ...ex) => ({ name, ex: ex.map(([id, sets, reps]) => ({ id, sets, reps })) });
   const prog = (name, about, ...days) => ({ name, about, days, misses: 3, drop: 10 });
   const TEMPLATES = {
-    t3x5: prog('3×5', 'StrongLifts with 3 sets. Shorter workouts.',
+    t3x5: prog('StrongLifts 3×5', 'The StrongLifts A and B days with 3 sets. Shorter workouts.',
       day('A', ['squat', 3, 5], ['bench', 3, 5], ['row', 3, 5]), day('B', ['squat', 3, 5], ['ohp', 3, 5], ['deadlift', 1, 5])),
     t5x5: prog('StrongLifts 5×5', 'The classic, 5 sets. Deadlift is 1×5.',
       day('A', ['squat', 5, 5], ['bench', 5, 5], ['row', 5, 5]), day('B', ['squat', 5, 5], ['ohp', 5, 5], ['deadlift', 1, 5])),
@@ -176,6 +176,7 @@
       st.history.forEach((h) => { if (h.bodyweight) st.bw[localISO(new Date(h.date))] = h.bodyweight; });
     }
     if (!saved.program) st.program = clone(ss.sets === 5 ? TEMPLATES.t5x5 : TEMPLATES.t3x5); // version 1 had one program
+    if (st.program.name === '3×5') st.program.name = TEMPLATES.t3x5.name; // its old name
     delete st.settings.sets;
     if (!saved.tabs) (ss.hide || []).forEach((id) => { const t = findTab(st, id); if (t) t.on = false; });
     defaultTabs().forEach((t) => { if (!findTab(st, t.id)) st.tabs.push(t); });
@@ -268,6 +269,18 @@
     if (/row|pull|chin|lat |shrug|back/.test(n)) out.push('shoulders', 'back');
     return [...new Set(out)];
   }
+  // Timed exercises end in (sec) or (min), and their reps are that many seconds or minutes.
+  const unitOf = (name) => ((/\((sec|min)\)\s*$/i.exec(name) || [])[1] || 'reps').toLowerCase();
+  const baseName = (name) => String(name).replace(/\s*\((sec|min)\)\s*$/i, '');
+  const withUnit = (name, unit) => (unit === 'reps' ? baseName(name).trim() : `${baseName(name).trim().slice(0, 54)} (${unit})`.trim());
+  // Minutes of timed cardio in a list of { name, sets: [done] }. Planks and carries don't count.
+  function cardioMinutes(ex) {
+    return ex.reduce((n, e) => {
+      const u = unitOf(e.name || ''), x = findExercise(e.name || '');
+      if (e.skipped || u === 'reps' || !(x ? x.group === 'Conditioning' || X.MOVES.cardio.includes(x.name) : u === 'min' || /\b(run|running|jog|walk|bike|biking|cycl\w*|elliptical|treadmill|stairs?|swim\w*|ski|rope|sprints?|rowing|rower|hike)\b/i.test(e.name))) return n;
+      return n + e.sets.reduce((a, r) => a + (+r || 0), 0) / (u === 'sec' ? 60 : 1);
+    }, 0);
+  }
   const findExercise = (name) => X.EXERCISES.find((e) => same(e.name, name));
   // An exercise from the list, with a starting weight. Uses your current weight if you already do it.
   function pick(state, e) {
@@ -306,7 +319,7 @@
     for (const d of p.days) {
       if (!d.name.trim()) return 'Every day needs a name.';
       if (!d.ex.length) return `Add an exercise to ${dayLabel(d.name)}, or remove that day.`;
-      if (d.ex.some((e) => !e.name.trim())) return `An exercise in ${dayLabel(d.name)} needs a name.`;
+      if (d.ex.some((e) => !baseName(e.name).trim())) return `An exercise in ${dayLabel(d.name)} needs a name.`;
       if (new Set(d.ex.map((e) => e.name.trim().toLowerCase())).size < d.ex.length) return `${dayLabel(d.name)} has the same exercise twice.`;
     }
     return '';
@@ -510,12 +523,14 @@
   // Cardio minutes for each of the last n weeks, oldest first. Without a tab id, all cardio.
   function cardioWeeks(state, tab, now, n) {
     const wk = weekOf(localISO(now)), out = Array(n).fill(0);
+    const add = (date, min) => { const g = Math.round((fromISO(wk) - fromISO(weekOf(localISO(new Date(date))))) / 6048e5); if (min && g >= 0 && g < n) out[n - 1 - g] += min; };
+    const main = (state.tabs.find((t) => t.kind === 'cardio') || {}).id; // timed cardio inside workouts counts on the first cardio tab
     state.custom.log.forEach((c) => {
-      if (c.kind !== 'activity' || (tab && (c.tab || 'cardio') !== tab)) return;
-      const g = Math.round((fromISO(wk) - fromISO(weekOf(localISO(new Date(c.date))))) / 6048e5);
-      if (g >= 0 && g < n) out[n - 1 - g] += c.min;
+      if (c.kind === 'activity') { if (!tab || (c.tab || 'cardio') === tab) add(c.date, c.min); }
+      else if (!tab || tab === main) add(c.date, cardioMinutes(c.ex || []));
     });
-    return out;
+    if (!tab || tab === main) state.history.forEach((h) => add(h.date, cardioMinutes(h.lifts.map((l) => ({ name: l.name || (state.lifts[l.id] || {}).name, sets: l.sets || [], skipped: l.skipped })))));
+    return out.map(Math.round);
   }
 
   // What a lifting day asks of the yoga: areas worked, and the ones special to that day.
@@ -735,7 +750,7 @@
 
   const api = {
     BUILTIN, TEMPLATES, ITEMS, EQUIP, KINDS, BARS, BELLS, isBar, eqFor, fromFloor, fullSize, loadBar, hasGear, canDo, bump, pick, findExercise, clone, plates, closest, plateSizes, barStep, stepFor, floorFor, roundFor, defaultState, newUser, validBackup, normalize, liftName, dayLabel, nextDay, programLifts,
-    warmups, newSession, liftSucceeded, finishSession, programDraft, programFrom, missingGear, gearKnown, gearText, byOf, checkDraft, setProgram, setUnit, aiPrompt, readAI, readPlain,
+    warmups, newSession, liftSucceeded, finishSession, programDraft, programFrom, missingGear, gearKnown, gearText, byOf, checkDraft, setProgram, setUnit, unitOf, baseName, withUnit, cardioMinutes, aiPrompt, readAI, readPlain,
     DAY_NAMES, PRESETS, upcoming, sameDay, localISO, addDays, dayGap, findTab, tabOn, addTab, removeTab, cardioWeeks, fillYoga, swapYoga, spreadDays, yogaWeeks,
     breakDays, endBreak, backupDue, reminder, startCustom, at, quickRest, quickMinutes, needsWeight, lastWeight, buildQuick, swapQuick, finishCustom, customSet, bwAverage,
   };

@@ -4,7 +4,7 @@ A small lifting, cardio and yoga tracker that runs in your phone's browser. No a
 
 ## Programs
 
-Pick one in Settings and change anything: 3×5, StrongLifts 5×5, Starting Strength, Upper / Lower or Push / Pull / Legs. Or build your own with any days and exercises.
+Pick one in Settings and change anything: StrongLifts 3×5, StrongLifts 5×5, Starting Strength, Upper / Lower or Push / Pull / Legs. Or build your own with any days and exercises.
 
 - **Progression:** hit every rep and the weight goes up by that exercise's increase. Miss and you repeat it. After 3 misses in a row it drops 10%. Both numbers can be changed.
 - **Schedule:** choose training days and a start date. The app goes through the program's days in order.
@@ -19,7 +19,7 @@ Pick from about 65 kinds of equipment. Set pounds or kilos, plates, dumbbells, t
 
 ## Exercises
 
-**Browse exercises** lists about 500, with search and filters by body part and equipment. By default it shows only what you can do with your gear. You can always type your own. In exercises marked (sec), reps are seconds.
+**Browse exercises** lists about 500, with search and filters by body part and equipment. By default it shows only what you can do with your gear. You can always type your own. Count any exercise by reps, seconds or minutes. Timed ones have a timer that marks the set and then starts your rest. Timed cardio in a workout adds to your weekly minutes on the Cardio tab.
 
 ## Tabs
 
@@ -31,7 +31,7 @@ On the Custom tab, say where you are (home, Planet Fitness, a hotel gym, a full 
 
 ## Ask AI
 
-It asks what equipment you have first. Then it writes a request from your goal, time, equipment and working weights. It opens in Claude or can be copied to any AI. Copy the answer, tap **Paste answer and review**, and it fills in the workout or program for you to check and save. Plain lists and tables like "Squat 3x5 @ 95 lb" work too. Choose lifting, cardio or both. The app itself sends nothing and needs no key.
+For a workout, say where you are, like home or a hotel gym. It asks what equipment you have first. Then it writes a request from your goal, time, equipment and working weights. It opens in Claude or can be copied to any AI. Copy the answer, tap **Paste answer and review**, and it fills in the workout or program for you to check and save. Plain lists and tables like "Squat 3x5 @ 95 lb" work too. Choose lifting, cardio or both. The app itself sends nothing and needs no key.
 
 ## Extras
 
