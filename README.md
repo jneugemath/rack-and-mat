@@ -47,7 +47,7 @@ A new week appears on Saturday. Done days are kept. Ratings steer later picks, a
 ## Install on your phone
 
 1. Turn on GitHub Pages: repo **Settings → Pages → Deploy from a branch → main / root**.
-2. Open `https://<your-username>.github.io/stronglifts/` on your phone.
+2. Open `https://<your-username>.github.io/rack-and-mat/` on your phone.
 3. iPhone: Share → **Add to Home Screen**. Android: menu → **Install app**.
 
 It works offline after the first load.
