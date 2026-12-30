@@ -211,6 +211,53 @@
       other||World's Greatest Stretch;Cat-Cow;Hip 90/90 Switch;Hip Flexor Stretch (sec);Deep Squat Hold (sec);Thoracic Rotation;Ankle Rock;Wall Slide;Arm Circle;Leg Swing`],
   };
 
+  // ---- Build me a workout ----
+  // What each kind of place usually has. Home comes from Settings.
+  const PLACES = {
+    'Home': { note: 'From your equipment in Settings. Changes here are just for today.' },
+    'Planet Fitness': { note: 'What most locations have. They use Smith machines instead of barbells and squat racks. Tap off anything yours is missing.',
+      items: ['Dumbbells', 'Bench', 'Incline bench', 'Smith machine', 'Cables', 'Lat pulldown', 'Seated row', 'Chest press', 'Pec deck', 'Shoulder press machine', 'Leg press', 'Leg extension', 'Leg curl', 'Hip abductor', 'Ab crunch machine', 'Treadmill', 'Elliptical', 'Exercise bike', 'Stair climber'] },
+    'Hotel gym': { note: 'The usual basics. Hotels vary a lot, so tap off what is missing and add what you see.',
+      items: ['Dumbbells', 'Bench', 'Incline bench', 'Stability ball', 'Treadmill', 'Elliptical', 'Exercise bike'] },
+    'Full gym': { note: 'A typical commercial gym. Tap off anything yours is missing.',
+      items: ['Barbell', 'EZ curl bar', 'Trap bar', 'Smith machine', 'Landmine', 'Rack', 'Bench', 'Incline bench', 'Back extension bench', 'Dumbbells', 'Kettlebells', 'Medicine ball', 'Pull-up bar', 'Dip bars', "Captain's chair", 'Plyo box', 'Stability ball', 'Bands', 'Machines', 'Treadmill', 'Elliptical', 'Exercise bike', 'Stair climber', 'Rowing machine'] },
+    'Park': { note: 'Bars and a bench. Tap off anything yours is missing.', items: ['Pull-up bar', 'Dip bars', 'Bench'] },
+    'No equipment': { note: 'Just you and some floor.', items: [] },
+  };
+  // Movement -> exercises that suit a quick workout. Names must be in LIST.
+  const MOVES = {
+    squat: 'Squat;Front Squat;Dumbbell Goblet Squat;Dumbbell Squat;Kettlebell Goblet Squat;Kettlebell Front Squat;Leg Press;Hack Squat Machine;Smith Machine Squat;Landmine Squat;Sandbag Squat;Medicine Ball Squat;Band Squat;Suspension Squat;Bodyweight Squat;Wall Sit (sec)',
+    hinge: 'Romanian Deadlift;Trap Bar Deadlift;Deadlift;Dumbbell Romanian Deadlift;Dumbbell Deadlift;Kettlebell Deadlift;Kettlebell Romanian Deadlift;Smith Machine Romanian Deadlift;Cable Pull-Through;Back Extension;Band Good Morning;Sandbag Deadlift;Single-Leg Glute Bridge;Glute Bridge;Bodyweight Single-Leg Deadlift',
+    lunge: 'Dumbbell Lunge;Dumbbell Reverse Lunge;Dumbbell Split Squat;Dumbbell Step-up;Kettlebell Reverse Lunge;Kettlebell Split Squat;Smith Machine Split Squat;Landmine Reverse Lunge;Suspension Lunge;Sandbag Lunge;Reverse Lunge;Split Squat;Walking Lunge;Step-up;Lateral Lunge',
+    hpush: 'Bench Press;Incline Bench Press;Dumbbell Bench Press;Incline Dumbbell Press;Dumbbell Floor Press;Kettlebell Floor Press;Machine Chest Press;Smith Machine Bench Press;Cable Chest Press;Band Chest Press;Suspension Push-up;Push-up;Incline Push-up;Knee Push-up',
+    vpush: 'Overhead Press;Dumbbell Shoulder Press;Arnold Press;Kettlebell Press;Machine Shoulder Press;Smith Machine Shoulder Press;Landmine Press;Band Shoulder Press;Pike Push-up',
+    hpull: 'Barbell Row;Dumbbell Row;Dumbbell Bent-Over Row;Chest-Supported Dumbbell Row;Kettlebell Row;Kettlebell Gorilla Row;Seated Cable Row;Single-Arm Cable Row;Landmine Row;Band Row;Suspension Row;Inverted Row;Sandbag Row;Superman',
+    vpull: 'Lat Pulldown;Close-Grip Pulldown;Underhand Pulldown;Assisted Pull-up;Pull-up;Chin-up;Negative Pull-up;Band Lat Pulldown;Straight-Arm Pulldown;Dumbbell Pullover;Prone Y Raise',
+    chest: 'Dumbbell Fly;Incline Dumbbell Fly;Pec Deck Fly;Cable Crossover;Low Cable Fly;Band Fly;Dumbbell Squeeze Press;Wide Push-up',
+    delts: 'Lateral Raise;Front Raise;Cable Lateral Raise;Band Lateral Raise;Kettlebell Halo;Plate Front Raise;Arm Circle',
+    rear: 'Rear Delt Fly;Face Pull;Reverse Pec Deck;Cable Rear Delt Fly;Band Face Pull;Band Pull-Apart;Suspension Y Fly;Prone Y Raise',
+    biceps: 'Dumbbell Curl;Hammer Curl;Incline Dumbbell Curl;Barbell Curl;EZ Bar Curl;Cable Curl;Rope Hammer Curl;Kettlebell Curl;Band Curl;Suspension Curl',
+    triceps: 'Triceps Pushdown;Rope Pushdown;Overhead Cable Extension;Dumbbell Overhead Extension;Dumbbell Kickback;Dumbbell Skull Crusher;Kettlebell Overhead Extension;EZ Bar Skull Crusher;Band Pushdown;Band Overhead Extension;Suspension Triceps Extension;Bench Dip;Close-Grip Push-up',
+    legs: 'Leg Extension;Leg Curl;Seated Leg Curl;Stability Ball Leg Curl;Band Leg Curl;Slider Leg Curl;Suspension Leg Curl;Skater Squat',
+    glutes: 'Barbell Hip Thrust;Dumbbell Hip Thrust;Dumbbell Glute Bridge;Kettlebell Glute Bridge;Hip Abduction;Glute Kickback Machine;Cable Glute Kickback;Mini Band Lateral Walk;Bodyweight Hip Thrust;Donkey Kick;Fire Hydrant',
+    calves: 'Calf Raise Machine;Seated Calf Raise;Leg Press Calf Raise;Smith Machine Calf Raise;Dumbbell Calf Raise;Kettlebell Calf Raise;Calf Raise;Single-Leg Calf Raise',
+    core: "Plank (sec);Dead Bug;Hollow Hold (sec);Reverse Crunch;Bicycle Crunch;Leg Raise;Cable Crunch;Ab Crunch Machine;Stability Ball Crunch;Stability Ball Stir the Pot;Ab Wheel Rollout;Hanging Knee Raise;Captain's Chair Knee Raise;Bear Plank (sec)",
+    twist: 'Side Plank (sec);Russian Twist;Heel Tap;Pallof Press;Cable Woodchop;Band Pallof Press;Band Woodchop;Dumbbell Russian Twist;Dumbbell Side Bend;Kettlebell Around the World;Medicine Ball Russian Twist;Landmine Rotation',
+    spine: 'Bird Dog;Superman;Back Extension;Glute Bridge',
+    cardio: 'Jumping Jack (sec);Mountain Climber (sec);High Knees (sec);Skater Hop (sec);Shadow Boxing (sec);Bear Crawl (sec);Butt Kick (sec);Crab Walk (sec);Jump Squat;Burpee;Jump Rope (sec);Kettlebell Swing;Dumbbell Thruster;Kettlebell Thruster;Ball Slam;Wall Ball Shot;Battle Rope Waves (sec);Rowing Sprint (sec);Bike Sprint (sec);Incline Walk (sec);Elliptical Sprint (sec);Stair Climb (sec);Ski Machine Sprint (sec);Sled Push (sec);Box Step-over',
+  };
+  for (const k in MOVES) MOVES[k] = MOVES[k].split(';');
+  // Focus -> movements in order. Short workouts use the first few.
+  const FOCUS = {
+    'Full body': ['squat', 'hpush', 'hpull', 'hinge', 'vpush', 'core', 'vpull', 'lunge'],
+    'Upper body': ['hpush', 'hpull', 'vpush', 'vpull', 'delts', 'biceps', 'triceps', 'chest'],
+    'Lower body': ['squat', 'hinge', 'lunge', 'glutes', 'legs', 'calves', 'core', 'squat'],
+    'Push': ['hpush', 'vpush', 'chest', 'triceps', 'delts', 'hpush', 'triceps', 'core'],
+    'Pull': ['vpull', 'hpull', 'hinge', 'biceps', 'rear', 'hpull', 'biceps', 'spine'],
+    'Core': ['core', 'twist', 'spine', 'core', 'twist', 'core', 'spine', 'twist'],
+    'Cardio': ['cardio', 'cardio', 'cardio', 'cardio', 'cardio', 'cardio', 'cardio', 'cardio'],
+  };
+
   const EXERCISES = [];
   for (const group in LIST) {
     const [areas, text] = LIST[group];
@@ -220,7 +267,7 @@
       names.split(';').forEach((name) => EXERCISES.push({ name, group, kind, needs: all, areas, secs: name.endsWith('(sec)') }));
     });
   }
-  const api = { GEAR, EXERCISES, GROUPS: Object.keys(LIST) };
+  const api = { GEAR, EXERCISES, GROUPS: Object.keys(LIST), PLACES, MOVES, FOCUS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SLX = api;
 })(this);

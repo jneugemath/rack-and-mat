@@ -25,6 +25,10 @@ Pick from about 65 kinds of equipment. Set pounds or kilos, plates, dumbbells, t
 
 Rename, reorder, hide or change the icon of any tab. Add more workouts tabs (your own routines) and cardio tabs (time, distance and pace).
 
+## Build me a workout
+
+On the Custom tab, say where you are (home, Planet Fitness, a hotel gym, a full gym, a park or nowhere special), what to focus on and how long you have. Each place starts with the equipment it usually has, and the app remembers your changes. Swap, shuffle, start it or save it. It runs on the phone, with no AI.
+
 ## Ask AI
 
 It asks what equipment you have first. Then it writes a request from your goal, time, equipment and working weights. It opens in Claude or can be copied to any AI. Copy the answer, tap **Paste answer and review**, and it fills in the workout or program for you to check and save. Plain lists and tables like "Squat 3x5 @ 95 lb" work too. Choose lifting, cardio or both. The app itself sends nothing and needs no key.

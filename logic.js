@@ -670,8 +670,54 @@
 
   // ---- Custom workouts ----
   const customSet = (e) => ({ name: e.name, kind: e.kind || 'other', reps: e.reps, weight: e.weight, sets: Array(e.sets).fill(null) });
+  // ---- Build me a workout ---- picks from MOVES using what's there.
+  // The state as it would be somewhere else: that place's equipment, standard bars and plates.
+  const at = (state, items, home) => Object.assign({}, state, { settings: Object.assign({}, state.settings, { eq: Object.assign(home ? clone(state.settings.eq) : Object.assign(newEquip(state.settings.unit), { big: {} }), { items }) }) });
+  const QUICK = { 15: [4, 2], 30: [5, 3], 45: [7, 3], 60: [8, 4] }; // minutes -> exercises, sets
+  const QUICK_CORE = { 15: [4, 3], 30: [6, 4], 45: [8, 4], 60: [8, 5] };
+  const QUICK_CARDIO = { 15: [5, 3], 30: [6, 4], 45: [8, 5], 60: [8, 7] };
+  const quickRest = (focus) => (focus === 'Cardio' ? 20 : focus === 'Core' ? 45 : 75);
+  // Minutes for a list, to the nearest 5.
+  const quickMinutes = (ex, rest) => Math.max(5, Math.round(ex.reduce((n, e) => n + e.sets * ((/\(sec\)/.test(e.name) ? e.reps : 40) + rest), 0) / 300) * 5);
+  // Exercises where no weight means it hasn't been set yet.
+  const LOADED = X.GEAR.Machines.concat('Smith machine', 'Landmine', 'Medicine ball', 'Slam ball', 'Sandbag', 'Loose plates');
+  const needsWeight = (name, kind) => { const e = findExercise(name); if (kind === 'dumbbell' || kind === 'kettlebell') return true; return !!e && e.kind === 'other' && !e.secs && e.needs.some((any) => any.some((x) => LOADED.includes(x))); };
+  // The last weight used for this in a custom workout.
+  function lastWeight(state, name) {
+    for (let i = state.custom.log.length - 1; i >= 0; i--) { const e = (state.custom.log[i].ex || []).find((x) => same(x.name, name) && x.weight); if (e) return e.weight; }
+    return 0;
+  }
+  function quickPick(state, here, move, used, focus, sets, rand) {
+    let c = X.MOVES[move].filter((n) => !used.includes(n)).map(findExercise).filter((e) => canDo(here, e));
+    const loaded = c.filter((e) => e.needs.some((any) => !any.some((x) => x === 'Bench' || x === 'Plyo box')));
+    if (!['core', 'twist', 'spine', 'cardio'].includes(move) && loaded.length) c = loaded; // use real weight if there is any
+    if (!c.length) return null;
+    const e = c[Math.floor(rand() * c.length)], p = pick(here, e), id = findLift(here, e.name), last = lastWeight(here, e.name);
+    const reps = e.secs ? (focus === 'Cardio' ? 40 : 30) : /^(Pull|Chin|Negative Pull)-?/.test(e.name) ? 5 : isBar(p.kind) ? 8 : ['chest', 'delts', 'biceps', 'triceps', 'legs', 'glutes', 'calves', 'cardio'].includes(move) ? 12 : 10;
+    // Program weights are for sets of 5, so go lighter for more reps.
+    const known = id && (programLifts(state).includes(id) || state.history.some((h) => h.lifts.some((l) => l.id === id)));
+    const weight = last ? roundFor(here, p.kind, last) : !known ? floorFor(here, p.kind) : isBar(p.kind) && reps > 5 ? roundFor(here, p.kind, p.weight * 0.85) : p.weight;
+    return { name: e.name, kind: p.kind, sets, reps, weight, move };
+  }
+  // Small repeatable random numbers, so the same seed gives the same workout.
+  const random = (seed) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  function buildQuick(state, o) {
+    const here = at(state, o.items, o.place === 'Home'), rand = random(o.seed), plan = X.FOCUS[o.focus], ex = [];
+    const [n, sets] = (o.focus === 'Cardio' ? QUICK_CARDIO : o.focus === 'Core' ? QUICK_CORE : QUICK)[o.min];
+    for (let i = 0; ex.length < n && i < plan.length * 2; i++) {
+      const e = quickPick(state, here, plan[i % plan.length], ex.map((x) => x.name), o.focus, sets, rand);
+      if (e) ex.push(e);
+    }
+    return ex;
+  }
+  function swapQuick(state, o, ex, i, seed) {
+    return quickPick(state, at(state, o.items, o.place === 'Home'), ex[i].move, ex.map((x) => x.name), o.focus, ex[i].sets, random(seed));
+  }
+
   function startCustom(state, routine, dateISO, tab) {
-    state.custom.current = { kind: 'workout', tab, date: dateISO, name: routine ? routine.name : 'Custom workout', routine: routine ? routine.id : null, ex: routine ? routine.ex.map(customSet) : [] };
+    state.custom.current = { kind: 'workout', tab, date: dateISO, name: routine ? routine.name : 'Custom workout', routine: (routine && routine.id) || null, ex: routine ? routine.ex.map(customSet) : [] };
+    if (routine && routine.rest) state.custom.current.rest = routine.rest;
+    if (routine && routine.away) state.custom.current.away = true;
   }
   // Logs it. The routine remembers the weights used. Never touches the A/B program.
   function finishCustom(state) {
@@ -691,7 +737,7 @@
     BUILTIN, TEMPLATES, ITEMS, EQUIP, KINDS, BARS, BELLS, isBar, eqFor, fromFloor, fullSize, loadBar, hasGear, canDo, bump, pick, findExercise, clone, plates, closest, plateSizes, barStep, stepFor, floorFor, roundFor, defaultState, newUser, validBackup, normalize, liftName, dayLabel, nextDay, programLifts,
     warmups, newSession, liftSucceeded, finishSession, programDraft, programFrom, missingGear, gearKnown, gearText, byOf, checkDraft, setProgram, setUnit, aiPrompt, readAI, readPlain,
     DAY_NAMES, PRESETS, upcoming, sameDay, localISO, addDays, dayGap, findTab, tabOn, addTab, removeTab, cardioWeeks, fillYoga, swapYoga, spreadDays, yogaWeeks,
-    breakDays, endBreak, backupDue, reminder, startCustom, finishCustom, customSet, bwAverage,
+    breakDays, endBreak, backupDue, reminder, startCustom, at, quickRest, quickMinutes, needsWeight, lastWeight, buildQuick, swapQuick, finishCustom, customSet, bwAverage,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SL = api;

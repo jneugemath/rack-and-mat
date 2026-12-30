@@ -129,10 +129,10 @@
 <nav>
 </nav>
 
-<script src="exercises.js?v=16"></script>
-<script src="logic.js?v=16"></script>
+<script src="exercises.js?v=17"></script>
+<script src="logic.js?v=17"></script>
 <script>
-if (!SL.readPlain && !sessionStorage.getItem('sl-reloaded')) {
+if (!SL.buildQuick && !sessionStorage.getItem('sl-reloaded')) {
   sessionStorage.setItem('sl-reloaded', '1');
   location.reload();
 }
@@ -175,8 +175,8 @@ const DIST = () => (U() === 'kg' ? 'km' : 'mi');
 // Plates for one side as text, inside out.
 const sideText = (side) => side.map((p) => (p.big ? 'big ' : '') + p.w).join(' + ');
 // A picture of one side of the bar, and what to put on it.
-function loadView(w, kind, name) {
-  const eq = SL.eqFor(state, kind), l = SL.loadBar(state, kind, name, w), full = SL.fullSize(state);
+function loadView(w, kind, name, gym = state) {
+  const eq = SL.eqFor(gym, kind), l = SL.loadBar(gym, kind, name, w), full = SL.fullSize(state);
   if (!l) return `<div class="plates"><span class="rep">Can't load ${w}. Closest: ${SL.closest(w, eq)}</span></div>`;
   const k = full / 45, tall = (p) => p.big || p.w >= full, h = (p) => (tall(p) ? 60 : p.w >= 35 * k ? 50 : p.w >= 25 * k ? 42 : p.w >= 10 * k ? 32 : p.w >= 5 * k ? 25 : 19);
   const x0 = 52, W = Math.max(200, x0 + l.side.length * 30 + 46);
@@ -267,11 +267,14 @@ function takeBreak(p) { SL.endBreak(state, p); save(); render(); }
 // ---------- Custom workouts ----------
 let draft = null; // routine being edited
 const wText = (w) => (w ? w + ' ' + U() : 'bodyweight');
+const wEx = (e) => (!e.weight && SL.needsWeight(e.name, e.kind) ? 'set weight' : !e.weight && /\((sec|min)\)/.test(e.name) ? 'no weight' : wText(e.weight));
+// Away from home, use standard bars and plates.
+const gymOf = (w) => (w.away ? SL.at(state, [], false) : state);
 const num = (v, d) => { const n = parseFloat(v); return n >= 0 ? n : d; };
 function customCard(c, ci) {
   const t = SL.findTab(state, c.tab || (c.kind === 'activity' ? 'cardio' : 'custom'));
   return `<div class="card"><div class="row"><b>${fmtDate(c.date)} · ${esc(c.name)}</b><span class="muted small">${t ? esc(t.name) : ''}</span></div>
-    ${c.kind === 'activity' ? `<div class="small muted" style="margin-top:4px">${cardioText(c)}</div>` : `<ul class="list" style="margin-top:6px">${c.ex.map((e) => `<li class="row small"><span>${esc(e.name)}</span><span><b>${wText(e.weight)}</b> · ${e.sets.join('/')}</span></li>`).join('')}</ul>`}
+    ${c.kind === 'activity' ? `<div class="small muted" style="margin-top:4px">${cardioText(c)}</div>` : `<ul class="list" style="margin-top:6px">${c.ex.map((e) => `<li class="row small"><span>${esc(e.name)}</span><span><b>${!e.weight && SL.needsWeight(e.name, e.kind) ? 'no weight set' : wText(e.weight)}</b> · ${e.sets.join('/')}</span></li>`).join('')}</ul>`}
     <button class="btn sm ghost" style="margin-top:8px" onclick="delCustom(${ci})">Delete</button></div>`;
 }
 function delCustom(ci) { if (confirm('Delete this from History?')) { state.custom.log.splice(ci, 1); save(); render(); } }
@@ -296,13 +299,15 @@ function viewCustom(t) {
   if (c.current && (c.current.tab || 'custom') !== t.id) return `<div class="card"><h2>${esc(c.current.name)} is in progress</h2><p class="small muted">Finish or discard it before starting another.</p><button class="btn" onclick="tab='${esc(c.current.tab || 'custom')}';render()">Go to it</button></div>`;
   if (c.current) return viewCustomSession(c.current);
   if (draft) return viewDraft();
+  if (quick) return viewQuick();
   const mine = c.routines.map((r, i) => ({ r, i })).filter((x) => (x.r.tab || 'custom') === t.id);
-  return `${mine.map(({ r, i }) => `<div class="card"><div class="row"><h2>${esc(r.name)}</h2><button class="btn sm ghost" onclick="editRoutine(${i})">Edit</button></div>
-      <ul class="list" style="margin:8px 0 12px">${r.ex.map((e) => `<li class="row small"><span>${esc(e.name)}</span><span><b>${e.sets}×${e.reps}</b> ${wText(e.weight)}</span></li>`).join('')}</ul>
+  return `<div class="card"><h2>Build me a workout</h2><p class="small muted" style="margin:6px 0 12px">Say where you are, what's there and what to work on.</p><button class="btn" onclick="openQuick()">Build one</button></div>
+    ${mine.map(({ r, i }) => `<div class="card"><div class="row"><h2>${esc(r.name)}</h2><button class="btn sm ghost" onclick="editRoutine(${i})">Edit</button></div>
+      <ul class="list" style="margin:8px 0 12px">${r.ex.map((e) => `<li class="row small"><span>${esc(e.name)}</span><span><b>${e.sets}×${e.reps}</b> ${wEx(e)}</span></li>`).join('')}</ul>
       <button class="btn" onclick="beginCustom(${i})">Start</button></div>`).join('')}
-    ${mine.length ? '' : '<div class="card muted small">Save a routine you can repeat, or start a one-off workout. Nothing here changes your main program or its weights.</div>'}
+    ${mine.length ? '' : '<div class="card muted small">Or save a routine you can repeat, or start a blank workout and add exercises as you go. Nothing here changes your main program or its weights.</div>'}
     <button class="btn ghost" onclick="draft={name:'',ex:[]};render();window.scrollTo(0,0)">New routine</button>
-    <button class="btn ghost" style="margin-top:10px" onclick="beginCustom(-1)">One-off workout</button>
+    <button class="btn ghost" style="margin-top:10px" onclick="beginCustom(-1)">Blank workout</button>
     ${viewAI(false)}`;
 }
 function viewDraft() {
@@ -319,14 +324,60 @@ function viewDraft() {
 function viewCustomSession(w) {
   return `<div class="card"><h2>${esc(w.name)}</h2><div class="muted small">${fmtDate(w.date)}</div></div>
     ${w.ex.map((e, i) => `<div class="card"><div class="row"><div style="min-width:0"><h2>${esc(e.name)}</h2><div class="muted small">${e.sets.length}×${e.reps}${EACH(e.kind)}</div></div>
-        <div class="row" style="gap:6px"><button class="pm" aria-label="Less weight" onclick="customWeight(${i},-1)">−</button><div class="weight" style="font-size:18px">${wText(e.weight)}</div><button class="pm" aria-label="More weight" onclick="customWeight(${i},1)">+</button></div></div>
-      ${SL.isBar(e.kind) ? loadView(e.weight, e.kind, e.name) : ''}
+        <div class="row" style="gap:6px"><button class="pm" aria-label="Less weight" onclick="customWeight(${i},-1)">−</button><button class="weight" style="font-size:${e.weight ? 18 : 14}px;white-space:nowrap;background:none;border:0;color:inherit;padding:8px 0;text-decoration:underline dotted;text-underline-offset:4px" aria-label="Type the weight for ${esc(e.name)}" onclick="customType(${i})">${wEx(e)}</button><button class="pm" aria-label="More weight" onclick="customWeight(${i},1)">+</button></div></div>
+      ${SL.isBar(e.kind) ? loadView(e.weight, e.kind, e.name, gymOf(w)) : ''}
       <div class="sets" style="flex-wrap:wrap">${e.sets.map((r, j) => `<button class="set ${r === null ? '' : r >= e.reps ? 'done' : 'miss'}" aria-label="Set ${j + 1}, ${r === null ? 'not done' : r + ' of ' + e.reps}" onclick="customTap(${i},${j})">${r === null ? e.reps : r}</button>`).join('')}</div></div>`).join('')}
     <details class="card" ${w.ex.length ? '' : 'open'}><summary>Add an exercise</summary><div style="margin-top:8px">${exForm('addSessionEx()')}</div></details>
     <button class="btn" onclick="finishCustomWorkout()">Finish workout</button>
     ${w.routine || !w.ex.length ? '' : '<button class="btn ghost" style="margin-top:10px" onclick="saveAsRoutine()">Save as a routine</button>'}
     <button class="btn ghost" style="margin-top:10px" onclick="if(confirm('Discard this workout?')){state.custom.current=null;stopTimer();render()}">Discard</button>`;
 }
+// ---------- Build me a workout ----------
+// state.quick remembers the last choices, and the equipment list for each place away from home.
+let quick = null;
+function openQuick() {
+  const q = Object.assign({ place: 'Home', focus: 'Full body', min: 30, gear: {} }, state.quick);
+  quick = { place: q.place, focus: q.focus, min: q.min, seed: Date.now() % 1e9 };
+  quickPlace(q.place); window.scrollTo(0, 0);
+}
+function quickPlace(p) {
+  const saved = ((state.quick || {}).gear || {})[p];
+  quick.place = p; quick.usual = p === 'Home' ? state.settings.eq.items.slice() : SLX.PLACES[p].items;
+  quick.items = p !== 'Home' && saved ? saved.slice() : quick.usual.slice();
+  quickMake();
+}
+function quickSet(k, v) { quick[k] = v; quickMake(); }
+function quickGear(i) {
+  quick.items = flipGear(quick.items, SL.ITEMS[i]);
+  if (quick.place !== 'Home') state.quick.gear[quick.place] = quick.items;
+  quickMake();
+}
+function quickMake() {
+  quick.ex = SL.buildQuick(state, quick);
+  state.quick = { place: quick.place, focus: quick.focus, min: quick.min, gear: (state.quick || {}).gear || {} };
+  save(); render();
+}
+function quickSwap(i) { const e = SL.swapQuick(state, quick, quick.ex, i, Date.now() % 1e9 + uid() % 997); if (e) quick.ex[i] = e; else alert('Nothing else fits there with this equipment.'); render(); }
+const quickRoutine = () => ({ name: `${quick.place}: ${quick.focus}`, ex: quick.ex.map(({ name, kind, sets, reps, weight }) => ({ name, kind, sets, reps, weight })), rest: SL.quickRest(quick.focus), away: quick.place !== 'Home' });
+function quickStart() { unlockAudio(); SL.startCustom(state, quickRoutine(), new Date().toISOString(), tab); quick = null; save(); render(); window.scrollTo(0, 0); }
+function quickSave() { draft = quickRoutine(); quick = null; render(); window.scrollTo(0, 0); }
+function viewQuick() {
+  const q = quick, here = SL.at(state, q.items, true), P = SLX.PLACES[q.place];
+  const chips = (list, on, fn) => `<div class="warm" style="margin-top:6px">${list.map(([v, t]) => `<button class="chip ${on(v) ? 'on' : ''}" aria-pressed="${!!on(v)}" onclick="${fn(v)}">${t}</button>`).join('')}</div>`;
+  const name = (x) => (x === 'Machines' ? 'All machines' : esc(x)), gear = (list) => chips(list.map((x) => [SL.ITEMS.indexOf(x), name(x)]), (i) => SL.hasGear(here, SL.ITEMS[i]), (i) => `quickGear(${i})`);
+  const extra = q.items.filter((x) => !q.usual.includes(x) && !(q.usual.includes('Machines') && SLX.GEAR.Machines.includes(x))), head = (t) => `<div style="margin-top:16px"><b>${t}</b></div>`;
+  return `<div class="card"><div class="row"><h2>Build me a workout</h2><button class="btn sm ghost" onclick="quick=null;render()">Close</button></div>
+      ${head('Where are you?')}${chips(Object.keys(SLX.PLACES).map((p) => [p, p]), (p) => q.place === p, (p) => `quickPlace('${p}')`)}
+      ${head("What's there?")}<p class="small muted" style="margin:4px 0 0">${P.note}</p>${q.usual.length + extra.length ? gear([...new Set(q.usual.concat(extra))]) : ''}
+      <details style="margin-top:8px" ${openSecs.has('qmore') ? 'open' : ''} ontoggle="openSecs[this.open?'add':'delete']('qmore')"><summary>Add something else</summary>${Object.keys(SLX.GEAR).map((g) => `<div class="small muted" style="margin-top:10px">${g}</div>${gear(SLX.GEAR[g].filter((x) => !q.usual.includes(x)))}`).join('')}</details>
+      ${head('What do you want to focus on?')}${chips(Object.keys(SLX.FOCUS).map((f) => [f, f]), (f) => q.focus === f, (f) => `quickSet('focus','${f}')`)}
+      ${head('How long?')}${chips([15, 30, 45, 60].map((m) => [m, m + ' min']), (m) => q.min === m, (m) => `quickSet('min',${m})`)}</div>
+    <div class="card"><div class="row"><h2>${esc(q.focus)}</h2><button class="btn sm ghost" onclick="quickSet('seed',Date.now()%1e9)">Shuffle</button></div>
+      <p class="small muted" style="margin:4px 0 6px">About ${SL.quickMinutes(q.ex, SL.quickRest(q.focus))} minutes, ${SL.quickRest(q.focus)} seconds of rest between sets. Warm up for a few minutes first.</p>
+      ${q.ex.length ? `<ul class="list">${q.ex.map((e, i) => `<li class="row"><span style="min-width:0">${esc(e.name)}<br><span class="small muted">${e.sets}×${e.reps}${/\(sec\)/.test(e.name) ? ' sec' : ''}${wEx(e) === 'no weight' ? '' : ' · ' + wEx(e)}${e.weight ? EACH(e.kind) : ''}</span></span><span class="row" style="gap:6px;flex:none"><button class="btn sm ghost" aria-label="Swap ${esc(e.name)}" onclick="quickSwap(${i})">Swap</button><button class="btn sm ghost" aria-label="Remove ${esc(e.name)}" onclick="quick.ex.splice(${i},1);render()">✕</button></span></li>`).join('')}</ul>
+        <button class="btn" style="margin-top:14px" onclick="quickStart()">Start</button><button class="btn ghost" style="margin-top:10px" onclick="quickSave()">Save as a routine</button>` : '<p class="small">Nothing left. Tap Shuffle for a new one.</p>'}</div>`;
+}
+
 function beginCustom(i) { unlockAudio(); SL.startCustom(state, state.custom.routines[i] || null, new Date().toISOString(), tab); save(); render(); window.scrollTo(0, 0); }
 function editRoutine(i) { draft = JSON.parse(JSON.stringify(state.custom.routines[i])); render(); window.scrollTo(0, 0); }
 function addDraftEx() { const e = readEx(); if (e) { draft.ex.push(e); render(); } }
@@ -343,17 +394,21 @@ function delRoutine() { if (confirm('Delete this routine? Past workouts stay in 
 function saveAsRoutine() {
   const w = state.custom.current, name = (prompt('Name this routine:', '') || '').trim(); if (!name) return;
   const id = uid();
-  state.custom.routines.push({ id, tab, name, ex: w.ex.map((e) => ({ name: e.name, sets: e.sets.length, reps: e.reps, weight: e.weight, kind: e.kind })) });
+  state.custom.routines.push({ id, tab, name, ex: w.ex.map((e) => ({ name: e.name, sets: e.sets.length, reps: e.reps, weight: e.weight, kind: e.kind })), rest: w.rest, away: w.away });
   w.routine = id; w.name = name; save(); render();
 }
-function customWeight(i, d) { const e = state.custom.current.ex[i]; e.weight = SL.bump(state, e.kind || 'other', e.weight, d); save(); render(); }
+function customWeight(i, d) { const e = state.custom.current.ex[i]; e.weight = SL.bump(gymOf(state.custom.current), e.kind || 'other', e.weight, d); save(); render(); }
+function customType(i) {
+  const e = state.custom.current.ex[i], v = prompt(`${e.name}, weight in ${U()}:`, e.weight || ''), n = parseFloat(v);
+  if (v !== null && n >= 0 && n <= 2000) { e.weight = Math.max(SL.floorFor(gymOf(state.custom.current), e.kind || 'other'), Math.round(n * 100) / 100); save(); render(); }
+}
 function customTap(i, j) {
   unlockAudio();
   const w = state.custom.current, e = w.ex[i], r = e.sets[j];
   e.sets[j] = nextTap(r, e.reps);
   save(); render();
   if (e.sets[j] === null) return;
-  if (w.ex.every((x) => x.sets.every((y) => y !== null))) stopTimer(); else startTimer(state.settings.restSuccess, 'Rest');
+  if (w.ex.every((x) => x.sets.every((y) => y !== null))) stopTimer(); else startTimer(w.rest || state.settings.restSuccess, 'Rest');
 }
 function finishCustomWorkout() {
   const w = state.custom.current;
@@ -794,7 +849,7 @@ function viewSettings() {
         <button class="btn sm ghost" style="color:var(--accent)" onclick="resetAll()">Reset all</button></div>`)
     + sec('about', 'About', `${installHelp()}<p class="small muted" style="margin-top:0">Rack &amp; Mat is free, with no ads, accounts or tracking. What you enter stays in this browser on this device. Yoga videos open on YouTube. Ask AI sends nothing until you open it in Claude or paste it somewhere.</p>
       <p class="small muted">This is general fitness information, not medical advice. Check with a doctor first if you're pregnant, hurt or have a health condition, and stop if something hurts.</p>
-      <p class="small muted" style="margin-bottom:0">Not affiliated with StrongLifts, Starting Strength, StrongFirst, YouTube or any of the teachers. Program and channel names belong to their owners.</p>`);
+      <p class="small muted" style="margin-bottom:0">Not affiliated with StrongLifts, Starting Strength, StrongFirst, Planet Fitness, YouTube or any of the teachers. Program, gym and channel names belong to their owners.</p>`);
 }
 // How to install, for whatever they're on. Nothing once it's installed.
 let installEvt = null;
@@ -825,11 +880,13 @@ function gearQuick() {
 function gearOwn() { state.gearSet = true; save(); openSection('equipment'); }
 function keepProgram() { delete state.welcome; keepData(); tab = SL.tabOn(state, 'today') ? 'today' : tab; save(); render(); window.scrollTo(0, 0); }
 function toggleItem(i) {
-  const e = state.settings.eq, x = SL.ITEMS[i], M = SLX.GEAR.Machines; state.gearSet = true;
-  if (x !== 'Machines' && M.includes(x) && e.items.includes('Machines')) e.items = [...new Set(e.items.concat(M))].filter((y) => y !== 'Machines' && y !== x); // all but this one
-  else if (x === 'Machines' && e.items.includes(x)) e.items = e.items.filter((y) => !M.includes(y));
-  else e.items = e.items.includes(x) ? e.items.filter((y) => y !== x) : e.items.concat(x);
-  save(); render();
+  state.gearSet = true; state.settings.eq.items = flipGear(state.settings.eq.items, SL.ITEMS[i]); save(); render();
+}
+function flipGear(items, x) {
+  const M = SLX.GEAR.Machines;
+  if (x !== 'Machines' && M.includes(x) && items.includes('Machines')) return [...new Set(items.concat(M))].filter((y) => y !== 'Machines' && y !== x); // all but this one
+  if (x === 'Machines' && items.includes(x)) return items.filter((y) => !M.includes(y));
+  return items.includes(x) ? items.filter((y) => y !== x) : items.concat(x);
 }
 function toggleBell(b) { const e = state.settings.eq; e.kb = (e.kb.includes(b) ? e.kb.filter((x) => x !== b) : e.kb.concat(b)).sort((x, y) => x - y); save(); render(); }
 function addBell() { const n = Math.round(num(prompt(`Kettlebell size in ${U()}:`, ''), 0) * 10) / 10; if (n > 0 && n < 500 && !state.settings.eq.kb.includes(n)) toggleBell(n); }
