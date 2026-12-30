@@ -42,7 +42,7 @@ For a workout, say where you are, like home or a hotel gym. It asks what equipme
 
 ## Yoga
 
-The Yoga tab plans a week of yoga videos from YouTube. It reads your program: lifting days get something short and easy aimed at what you lifted, and other days get a longer full-body session. Set days, lengths, level, teachers and video types in Settings. Single pose, meditation and bedtime videos are off unless you turn them on.
+The Yoga tab plans a week of yoga videos from YouTube. It reads your program: lifting days get something short and easy aimed at what you lifted, and other days get a longer full-body session. Set days (or none), lengths, level, teachers and video types in Settings. Single pose, meditation and bedtime videos are off unless you turn them on.
 
 A new week appears on Saturday. Done days are kept. Ratings steer later picks, and anything rated too hard, sore or didn't like it won't come back. Your plan and ratings stay on the phone.
 

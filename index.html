@@ -742,7 +742,8 @@ function viewYoga() {
       <input class="ynote" placeholder="Notes" aria-label="Notes" value="${esc(l.note || '')}" onchange="yogaSet('${t}',{note:this.value})">
     </div>`;
   }
-  if (!w.now.length) out += `<div class="card muted">${state.yoga.set.days.length ? 'No videos fit your yoga settings. Try a longer length or an easier mix.' : 'No yoga days picked yet.'}</div>`;
+  if (!state.yoga.set.days.length) out += `<div class="card muted">Yoga is set to none. Pick some days in the settings to start.<br>${yogaHideBtn()}</div>`;
+  else if (!w.now.length) out += '<div class="card muted">No videos fit your yoga settings. Try a longer length or an easier mix.</div>';
   out += w.now.map((k) => `<div class="card"><h3 style="margin-top:0">Week of ${yDate(k.start)}</h3><ul class="list">${k.days.map(yogaRow).join('')}</ul></div>`).join('');
   out += `<button class="btn ghost" onclick="openSection('yoga')">Yoga settings</button>`;
   if (w.past.length) out += `<details class="card" ${yogaPastOpen ? 'open' : ''} ontoggle="yogaPastOpen=this.open"><summary>Past weeks</summary>
@@ -761,13 +762,23 @@ function yogaTeacher(i) {
   if (all.every((x) => next.includes(x))) { alert('Keep at least one teacher on.'); return; }
   yogaSetting('off', next);
 }
+// 0 days means no yoga. Going back up brings the tab back if it was hidden.
+function yogaDays(n) {
+  const none = !state.yoga.set.days.length;
+  if (n && none) SL.findTab(state, 'yoga').on = true;
+  yogaSetting('days', SL.spreadDays(n, state.settings.days));
+}
+function yogaHide() { SL.findTab(state, 'yoga').on = false; if (tab === 'yoga') { openSecs.add('yoga'); tab = 'settings'; } save(); render(); }
+const yogaHideBtn = () => (SL.findTab(state, 'yoga').on ? '<button class="btn sm ghost" style="margin-top:12px" onclick="yogaHide()">Hide the Yoga tab</button>' : '');
 function viewYogaSettings() {
   const y = state.yoga.set;
   const chips = (list, on, fn) => `<div class="warm" style="margin-top:0">${list.map(([v, label]) => `<button class="chip ${on(v) ? 'on' : ''}" aria-pressed="${!!on(v)}" onclick="${fn(v)}">${label}</button>`).join('')}</div>`;
   const label = (t) => `<p class="small muted" style="margin:14px 0 6px">${t}</p>`;
   const mins = [10, 15, 20, 30, 45, 60].map((m) => [m, m + ' min']);
   return `
-    ${label('Days per week (uses non-lifting days first)')}${chips([1, 2, 3, 4, 5, 6, 7].map((n) => [n, n]), (n) => y.days.length === n, (n) => `yogaSetting('days',SL.spreadDays(${n},state.settings.days))`)}
+    ${label('Days per week (uses non-lifting days first)')}${chips([0, 1, 2, 3, 4, 5, 6, 7].map((n) => [n, n || 'None']), (n) => y.days.length === n, (n) => `yogaDays(${n})`)}
+    ${y.days.length ? '' : `<p class="small" style="margin:12px 0 0">No yoga. Your past videos and ratings are kept, and you can pick days again anytime.</p>${yogaHideBtn()}`}
+    ${!y.days.length ? '' : `
     ${label('Which days')}${chips([1, 2, 3, 4, 5, 6, 0].map((d) => [d, SL.DAY_NAMES[d]]), (d) => y.days.includes(d), (d) => `yogaDay(${d})`)}
     ${label('Length on lifting days, about')}${chips(mins, (m) => y.liftMin === m, (m) => `yogaSetting('liftMin',${m})`)}
     ${label('Length on other days, about')}${chips(mins, (m) => y.restMin === m, (m) => `yogaSetting('restMin',${m})`)}
@@ -775,7 +786,7 @@ function viewYogaSettings() {
     ${label('Also include')}${chips(YOGA_TYPES, (t) => y.types.includes(t), (t) => `yogaType('${t}')`)}
     ${yoga ? label('Teachers') + `<div class="warm" style="margin-top:0">${teachers().map(([t, n], i) => `<button class="chip ${y.off.includes(t) ? '' : 'on'}" aria-pressed="${!y.off.includes(t)}" onclick="yogaTeacher(${i})">${esc(t)} (${n})</button>`).join('')}</div>
       <p class="small muted" style="margin:6px 0 0">Tap to turn one off. New teachers start on.</p>` : ''}
-    <p class="small muted" style="margin-bottom:0">Picks follow your lifting days: shorter, easier, and aimed at what you lifted that day.</p>`;
+    <p class="small muted" style="margin-bottom:0">Picks follow your lifting days: shorter, easier, and aimed at what you lifted that day.</p>`}`;
 }
 
 function viewHistory() {
