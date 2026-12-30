@@ -376,27 +376,72 @@
       o.program ? `{"name": "Program name", "days": [{"name": "A", "exercises": [${ex}]}]}` : `{"name": "Workout name", "exercises": [${ex}]}`,
     ].filter((x, i, all) => x || all[i - 1]).join('\n');
   }
-  // Reads the pasted answer. Returns { routine } or { program } as a draft to review, or { error }.
-  function readAI(state, text) {
-    let j = null;
-    const t = String(text).slice(0, 60000).replace(/[\u201c\u201d]/g, '"');
-    for (let i = t.indexOf('{'), tries = 0; i >= 0 && !j && tries < 200; i = t.indexOf('{', i + 1), tries++) {
+  // Finds { exercises } or { days } anywhere in the text, or a bare list of exercises.
+  function findPlan(t) {
+    for (let i = t.indexOf('{'), tries = 0; i >= 0 && tries < 200; i = t.indexOf('{', i + 1), tries++) {
       let depth = 0, str = false; // find the matching }
       for (let k = i; k < t.length; k++) {
         const c = t[k];
         if (str) { if (c === '\\') k++; else if (c === '"') str = false; continue; }
         if (c === '"') str = true; else if (c === '{') depth++; else if (c === '}' && --depth === 0) {
-          try { const x = JSON.parse(t.slice(i, k + 1)); if (x.days || x.exercises) j = x; } catch (e) {}
+          try { const x = JSON.parse(t.slice(i, k + 1)); if (x.days || x.exercises) return x; } catch (e) {}
           break;
         }
       }
     }
-    if (!j) return { error: "I couldn't find a workout in that. Copy the whole answer, including the part with { }." };
+    try {
+      const x = JSON.parse(t.slice(t.indexOf('['), t.lastIndexOf(']') + 1));
+      if (Array.isArray(x) && x[0] && x[0].exercises) return { days: x };
+      if (Array.isArray(x) && x[0] && x[0].name && (x[0].sets || x[0].reps)) return { exercises: x };
+    } catch (e) {}
+    return null;
+  }
+  // A plain list or table, like "Goblet Squat: 3x10 @ 25 lb".
+  function readPlain(text) {
+    const days = [{ name: '', exercises: [] }];
+    let title = '';
+    text.split('\n').slice(0, 400).forEach((raw) => {
+      let line = raw.replace(/[*_`#>]/g, ' ').trim();
+      if (line[0] === '|') {
+        const c = line.split('|').map((x) => x.trim()).filter(Boolean);
+        line = /^\d+$/.test(c[1] || '') ? `${c[0]}: ${c[1]}x${c[2] || ''} ${c.slice(3).join(' ')}` : c.join(' ');
+      }
+      line = line.replace(/^(?:[-•–+]|\d{1,2}[.)])\s+/, '').trim();
+      if (!line || line.length > 160) return;
+      const m = line.match(/^(.*?)[\s:(,–—-]*\b(\d{1,2})\s*(?:[x×]|sets?\s*(?:of|[x×])?)\s*(\d{1,3})(?:\s*[-–]\s*\d+)?\s*(sec|s\b|min)?(.*)$/i);
+      if (!m) {
+        const head = line.replace(/:$/, '');
+        if (/^(day|workout|session)\s+\w{1,3}\b|^(push|pull|legs?|upper|lower|full body|mon|tues?|wed|wednes|thurs?|fri|sat|satur|sun)(day)?\b/i.test(head) && head.length <= 30) days.push({ name: head, exercises: [] });
+        else if (!title && raw.trim()[0] === '#' && head.length <= 40) title = head;
+        return;
+      }
+      const w = m[5].match(/(\d+(?:\.\d+)?)\s*(?:lbs?|kgs?|pounds|kilos|#)/i);
+      const name = (m[1].trim() || m[5].replace(/[@(].*$/, '').replace(/^[\s:–—-]+/, '')).trim();
+      if (!/[a-z]{3}/i.test(name) || name.split(/\s+/).length > 8) return;
+      days[days.length - 1].exercises.push({ name, sets: m[2], reps: m[3] + (m[4] || ''), weight: w ? w[1] : 0 });
+    });
+    const full = days.filter((d) => d.exercises.length);
+    return !full.length ? null : full.length > 1 ? { name: title, days: full } : { name: title || full[0].name, exercises: full[0].exercises };
+  }
+  // Reads the pasted answer. Returns { routine } or { program } as a draft to review, or { error }.
+  function readAI(state, text) {
+    const t = String(text).slice(0, 60000).replace(/[\u201c\u201d]/g, '"').replace(/[\u00a0\u202f]/g, ' ').replace(/[\u200b\ufeff]/g, '');
+    if (!t.trim()) return { error: 'Paste the answer first.' };
+    if (/Reply with a sentence or two on why, then one JSON/.test(t)) return { error: "That's your request, not the answer. Send it to the AI, then copy what it writes back." };
+    // Second try forgives comments and stray commas.
+    const j = findPlan(t) || findPlan(t.replace(/(^|[\s,\]}])\/\/[^\n]*/g, '$1').replace(/,(\s*[}\]])/g, '$1')) || (/"(exercises|days|sets)"\s*:/.test(t) ? null : readPlain(t));
+    if (!j) return { error: /"(exercises|days)"\s*:/.test(t) ? 'That answer looks cut off. Copy it again, all the way to the end.' : "I couldn't find a workout in that. Copy the AI's whole answer and paste it again." };
     const n = (v, lo, hi, d) => { const x = parseFloat(v); return isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d; };
     const str = (v, d) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : d);
+    // The type it gave, or the usual one for that exercise.
+    const kindOf = (e) => {
+      const k = String(e.type || '').toLowerCase().trim(), x = findExercise(str(e.name, ''));
+      return Object.keys(KINDS).includes(k) ? k : x ? x.kind : /^dumbbell/.test(k) ? 'dumbbell' : /^kettlebell/.test(k) ? 'kettlebell' : 'other';
+    };
+    const timed = (e) => { const name = str(e.name, ''), m = String(e.reps || '').match(/\d\s*(s|min)/i); return m && !/\((sec|min)\)/i.test(name) ? `${name} (${m[1].toLowerCase() === 's' ? 'sec' : 'min'})` : name; };
     const read = (list) => (Array.isArray(list) ? list : []).slice(0, 20).filter((e) => e && str(e.name, '')).map((e) => ({
-      name: str(e.name, ''), sets: Math.round(n(e.sets, 1, 20, 3)), reps: Math.round(n(e.reps, 1, 999, 10)), weight: n(e.weight, 0, 2000, 0),
-      kind: typeof e.type === 'string' && Object.keys(KINDS).includes(e.type) ? e.type : 'other', inc: n(e.add, 0, 100, 0),
+      name: timed(e), sets: Math.round(n(e.sets, 1, 20, 3)), reps: Math.round(n(e.reps, 1, 999, 10)), weight: n(e.weight, 0, 2000, 0),
+      kind: kindOf(e), inc: n(e.add, 0, 100, findExercise(timed(e)) ? pick(state, findExercise(timed(e))).inc : 0),
     }));
     if (j.days) {
       const days = (Array.isArray(j.days) ? j.days : []).slice(0, 7).map((d, i) => ({ name: str(d && d.name, 'Day ' + (i + 1)), ex: read(d && d.exercises) })).filter((d) => d.ex.length);
@@ -644,7 +689,7 @@
 
   const api = {
     BUILTIN, TEMPLATES, ITEMS, EQUIP, KINDS, BARS, BELLS, isBar, eqFor, fromFloor, fullSize, loadBar, hasGear, canDo, bump, pick, findExercise, clone, plates, closest, plateSizes, barStep, stepFor, floorFor, roundFor, defaultState, newUser, validBackup, normalize, liftName, dayLabel, nextDay, programLifts,
-    warmups, newSession, liftSucceeded, finishSession, programDraft, programFrom, missingGear, gearKnown, gearText, byOf, checkDraft, setProgram, setUnit, aiPrompt, readAI,
+    warmups, newSession, liftSucceeded, finishSession, programDraft, programFrom, missingGear, gearKnown, gearText, byOf, checkDraft, setProgram, setUnit, aiPrompt, readAI, readPlain,
     DAY_NAMES, PRESETS, upcoming, sameDay, localISO, addDays, dayGap, findTab, tabOn, addTab, removeTab, cardioWeeks, fillYoga, swapYoga, spreadDays, yogaWeeks,
     breakDays, endBreak, backupDue, reminder, startCustom, finishCustom, customSet, bwAverage,
   };

@@ -128,10 +128,10 @@
 <nav>
 </nav>
 
-<script src="exercises.js?v=15"></script>
-<script src="logic.js?v=15"></script>
+<script src="exercises.js?v=16"></script>
+<script src="logic.js?v=16"></script>
 <script>
-if (!SL.newUser && !sessionStorage.getItem('sl-reloaded')) {
+if (!SL.readPlain && !sessionStorage.getItem('sl-reloaded')) {
   sessionStorage.setItem('sl-reloaded', '1');
   location.reload();
 }
@@ -401,9 +401,11 @@ function viewAsk(program) {
     <input class="txt" style="margin-top:8px" placeholder="Anything to avoid (optional)" aria-label="Anything to avoid" maxlength="300" value="${esc(ai.avoid)}" oninput="ai.avoid=this.value">
     <div class="warm">${[20, 30, 45, 60].map((m) => `<button class="chip ${ai.minutes === m ? 'on' : ''}" onclick="ai.minutes=${m};render()">${m} min</button>`).join('')}</div>
     <div class="row" style="justify-content:flex-start;gap:8px;margin-top:12px"><button class="btn sm" onclick="askAI(${program},true)">Ask Claude</button><button class="btn sm ghost" onclick="askAI(${program},false,this)">Copy for any AI</button></div>
-    <p class="small muted" style="margin-bottom:6px">2. Copy the whole answer and paste it here. If Claude opens with an empty box, paste there first. The request is already copied.</p>
-    <textarea class="txt" aria-label="AI answer" placeholder="Paste the answer" oninput="ai.text=this.value">${esc(ai.text)}</textarea>
-    <button class="btn sm" style="margin-top:8px" onclick="useAI(${program})">Review it</button></details>`;
+    <p class="small muted" style="margin-bottom:8px">2. If Claude opens with an empty box, paste there. The request is already copied. When it answers, copy the whole answer and come back here.</p>
+    <button class="btn sm" onclick="pasteAI()">Paste answer and review</button>
+    <p class="small muted" style="margin:12px 0 6px">Or paste it yourself:</p>
+    <textarea class="txt" id="aiText" aria-label="AI answer" placeholder="The AI's answer" oninput="ai.text=this.value">${esc(ai.text)}</textarea>
+    <button class="btn sm ghost" style="margin-top:8px" onclick="useAI()">Review it</button></details>`;
 }
 function askAI(program, open, btn) {
   const text = SL.aiPrompt(state, { program, focus: ai.focus, goal: ai.goal, minutes: ai.minutes, avoid: ai.avoid });
@@ -411,13 +413,25 @@ function askAI(program, open, btn) {
   const w = open ? go : () => { btn.textContent = 'Copied'; };
   if (navigator.clipboard) navigator.clipboard.writeText(text).then(w, () => { if (open) w(); else prompt('Copy this:', text); }); else if (open) w(); else prompt('Copy this:', text);
 }
-function useAI(program) {
+// Goes to the right place whichever box it was pasted in.
+function useAI() {
   const r = SL.readAI(state, ai.text);
   if (r.error) { alert(r.error); return; }
-  if (program && !r.program) { alert('That is a single workout, not a program. Paste it in a workouts tab instead.'); return; }
-  if (!program && !r.routine) { alert('That is a full program. Paste it under Settings, Program instead.'); return; }
-  if (program) pdraft = r.program; else draft = r.routine;
-  ai.text = ''; ai.open = false; render(); window.scrollTo(0, 0);
+  if (r.program) {
+    if (state.current) { alert('Finish or discard the workout in progress first.'); return; }
+    pdraft = r.program; tab = 'settings';
+  } else {
+    const here = SL.findTab(state, tab), t = here && here.kind === 'workouts' ? here : SL.findTab(state, 'custom'), c = state.custom.current;
+    if (c && (c.tab || 'custom') === t.id) { alert(`Finish or discard ${c.name} first.`); return; }
+    t.on = true; tab = t.id; draft = r.routine;
+  }
+  ai.text = ''; ai.open = false; save(); render(); window.scrollTo(0, 0);
+}
+// One tap: read what was copied and open it for review.
+function pasteAI() {
+  const manual = () => { const el = $('#aiText'); if (el) el.focus(); alert('Your browser blocked that. Press and hold in the box, tap Paste, then tap Review it.'); };
+  if (!navigator.clipboard || !navigator.clipboard.readText) { manual(); return; }
+  navigator.clipboard.readText().then((t) => { ai.text = t; const el = $('#aiText'); if (el) el.value = t; useAI(); }, manual);
 }
 
 // ---------- Exercise picker ----------

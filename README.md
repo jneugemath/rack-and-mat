@@ -27,7 +27,7 @@ Rename, reorder, hide or change the icon of any tab. Add more workouts tabs (you
 
 ## Ask AI
 
-It asks what equipment you have first. Then it writes a request from your goal, time, equipment and working weights. It opens in Claude or can be copied to any AI. Paste the answer back to review it as a workout or program. Choose lifting, cardio or both. The app itself sends nothing and needs no key.
+It asks what equipment you have first. Then it writes a request from your goal, time, equipment and working weights. It opens in Claude or can be copied to any AI. Copy the answer, tap **Paste answer and review**, and it fills in the workout or program for you to check and save. Plain lists and tables like "Squat 3x5 @ 95 lb" work too. Choose lifting, cardio or both. The app itself sends nothing and needs no key.
 
 ## Extras
 
